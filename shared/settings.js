@@ -1,0 +1,47 @@
+// Game conditions the host picks in the lobby.
+
+// Wind: each hole draws a speed (mph) from the level's list, in a random direction.
+export const WIND_LEVELS = {
+  calm:   { label: "Calm",   mph: [0] },
+  light:  { label: "Light",  mph: [0, 2, 3, 4, 5, 6] },
+  normal: { label: "Normal", mph: [0, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15] },
+  strong: { label: "Strong", mph: [10, 12, 14, 15, 16, 18, 20] },
+  gale:   { label: "Gale",   mph: [18, 20, 22, 25, 28, 30] },
+};
+
+// Green speed: stimpmeter reading and the rolling friction that goes with it.
+// Medium (stimp 10) is the speed the putters are rated at; on faster greens
+// the same stroke rolls farther and the ball breaks more.
+export const GREEN_SPEEDS = {
+  slow:       { label: "Slow",       stimp: 8,  mu: 0.069 },
+  medium:     { label: "Medium",     stimp: 10, mu: 0.055 },
+  fast:       { label: "Fast",       stimp: 12, mu: 0.046 },
+  tournament: { label: "Tournament", stimp: 14, mu: 0.039 },
+};
+
+// Mulligans: replay your last shot as if it never happened.
+// perHole / perRound = how many each player gets (Infinity = no limit).
+export const MULLIGAN_RULES = {
+  off:       { label: "No mulligans", perHole: 0,        perRound: 0 },
+  hole1:     { label: "1 per hole",   perHole: 1,        perRound: Infinity },
+  round3:    { label: "3 per round",  perHole: Infinity, perRound: 3 },
+  unlimited: { label: "Unlimited",    perHole: Infinity, perRound: Infinity },
+};
+
+export const DEFAULT_SETTINGS = { wind: "normal", greens: "medium", mulligans: "off" };
+
+export function cleanSettings(s = {}) {
+  s = s || {};
+  return { wind: WIND_LEVELS[s.wind] ? s.wind : DEFAULT_SETTINGS.wind,
+           greens: GREEN_SPEEDS[s.greens] ? s.greens : DEFAULT_SETTINGS.greens,
+           mulligans: MULLIGAN_RULES[s.mulligans] ? s.mulligans : DEFAULT_SETTINGS.mulligans };
+}
+export const describeSettings = (s, withMulligans = true) =>
+  `Wind: ${WIND_LEVELS[s.wind].label} \u00B7 Greens: ${GREEN_SPEEDS[s.greens].label} (stimp ${GREEN_SPEEDS[s.greens].stimp})` +
+  (withMulligans ? ` \u00B7 Mulligans: ${s.mulligans === "off" ? "none" : MULLIGAN_RULES[s.mulligans].label.toLowerCase()}` : "");
+
+// Mulligans a player has left on this hole, given what they've used.
+export function mulligansLeft(settings, usedHole, usedRound) {
+  const r = MULLIGAN_RULES[cleanSettings(settings).mulligans];
+  return Math.max(0, Math.min(r.perHole - usedHole, r.perRound - usedRound));
+}

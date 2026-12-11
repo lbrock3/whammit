@@ -1,0 +1,222 @@
+# Just Tap It In
+
+Links-386-style golf in the browser, with online multiplayer. You get the classic 3-click swing meter, a scene drawn from your ball, an overhead hole map and a paper-style scorecard. Friends join with a game code or a link. **Nobody installs anything.** It runs in Safari, Chrome, Edge and Firefox on Macs, PCs, Chromebooks and iPads. Phones work too; turn them sideways.
+
+## How it works
+
+- `server.js` is a small Node app. It serves the game, relays chat, introduces voice-chat players to each other, and runs the game rooms with Socket.IO, which uses WebSockets and switches to a slower backup connection automatically if a host blocks them.
+- The **server is the referee**. It simulates every shot (wind, spin, bounces, trees, the cup) and sends the finished ball flight to every player, so everyone sees exactly the same shot.
+- The browser draws the 3D view, the swing meter, the map and the scorecard.
+- Rooms live in memory, so no database is needed. If someone's connection drops or they refresh the page, they're put back into their game. If an absent player's turn comes up, they pick up that hole after a minute so everyone else can keep playing.
+
+## Run it on your computer
+
+```bash
+npm install
+npm start
+```
+
+Then open http://localhost:3000. To test multiplayer by yourself, open a second browser window (or a private window) and join with the code.
+
+## Playing
+
+1. Type your name, pick a course and click **Start a new game**. To share one device, type several names separated by commas and take turns.
+2. Send friends the **game code** (like `FORE-4827`) or the **Copy link** link.
+3. When everyone shows up in the list, click **Tee off**.
+
+| Action | Keyboard / mouse | Touch |
+|---|---|---|
+| Swing (3 clicks) | **Space**: start → set **power** → hit the **snap line** | Tap the round gauge three times |
+| Aim | Click in the view, or click/drag on the hole map to place the aiming marker; **←/→** to nudge (hold Shift for fine) | Tap the view, or tap/drag on the map |
+| Rotate 15° left / right | **Q / E** | ↺ ↻ on the gauge |
+| Face the pin again | **F** | Menu |
+| Take a mulligan (when allowed) | **U** | Mulligan button |
+| Change club | **↑/↓** | **+ / −** on the gauge |
+| Hole map / Scorecard / Contour grid | **M** / **Tab** / **G** | Menu / Scorecard / Menu |
+| Menu (map, grid, leave the game) | **Esc** | Menu |
+| Putting line (Wuss only) | **L** | Show line |
+| Next hole (host) | **Enter** | Next hole button |
+| Chat | **T**, type, **Enter** | Chat button |
+
+### The screen
+
+The look borrows from TV golf broadcasts and Links 2001:
+
+- **Top left:** the hole tag, the player who's up (difficulty, shot number, distance, score), and everyone else's score and status.
+- **Top right:** the hole map with every ball, the aim line and a small striped **aiming marker**. Click or drag on the map to put the marker exactly where you want the ball to go; the crosshair in the 3D view moves to the same spot, and other players see it. The **⤢** button opens a large top view for precise aiming (– shrinks it again).
+- **Rotate:** to hit out of the trees sideways or back toward the fairway, turn 15° at a time with **Q / E**, the ↺ ↻ buttons beside the gauge, or the Menu. The view turns with you, and other players' screens follow. **F** (or Menu → Face the pin) turns you back toward the hole.
+- **Bottom left:** a side-view picture from the ball up or down to the flag, with the rise or fall and the distance. On putts it splits the putt into thirds, like Links. Under it are the wind (speed plus "left to right, helping" in words) and your lie (and how much distance it costs).
+- **Bottom right:** the round swing gauge. The snap line is at the bottom, and power runs clockwise up the left side with 100% at about 2 o'clock, then the red overswing zone to 120%. Your club and its full distance are in the middle.
+- **Bottom center:** Chat, Voice, Scorecard and Menu.
+
+### Graphics
+
+The 3D view is drawn the way Links drew it: one still picture for each shot, redrawn when you turn. That leaves time for a detailed picture. The **enhanced** look (the default) draws at full screen resolution, with sunlight on the slopes, soft tree shadows across the fairways, mowing stripes, close-up grass and sand texture, clouds and distance haze, water that reflects the sky, and shaded loblolly pines, oaks and dogwoods. A view takes about a third of a second to draw on a typical laptop.
+
+**Menu → Graphics** switches to the **classic 386** look, the chunky 640×480 style of the original, and back. Each player picks their own, and the game remembers the choice.
+
+### The swing
+
+1. **First click** starts the backswing.
+2. **Second click**, at the top, sets the **power**. 100% is the club's full distance (shown in the panel). You can keep going into the red zone up to **120%** for extra distance.
+3. **Third click**, at the bottom, is the **snap line**. Right on it sends the ball straight. Early **hooks** it left; late **slices** it right.
+
+Swinging over 100% raises the stakes: at 110% a mistimed third click curves 1.5 times as much, and at 120% twice as much. A perfect click at 120% still flies straight.
+
+### Difficulty
+
+Each player picks a difficulty on the opening screen, and it shows next to their name, so a kid on Wuss can play against a parent on Big Dawwg.
+
+| Difficulty | Perfect zone around the snap line | Hook/slice from a miss |
+|---|---|---|
+| Wuss | wide (2.5% of the meter either side) | about a third as much |
+| Normal | 1% either side | normal |
+| Big Dawwg | tiny (0.5% either side) | 1.8 times as much |
+
+### Wind and green speed
+
+The host picks the conditions in the lobby (in a one-player game, that's you). Everyone else sees them listed under the course name, and the host's choices are remembered for the next game they host.
+
+| Wind | Speed each hole |
+|---|---|
+| Calm | no wind |
+| Light | 0–6 mph |
+| Normal | 0–15 mph (the default) |
+| Strong | 10–20 mph |
+| Gale | 18–30 mph |
+
+| Green speed | Stimp | What changes |
+|---|---|---|
+| Slow | 8 | putts die quickly and break less |
+| Medium | 10 | the default; the putter distances are rated here |
+| Fast | 12 | the same stroke rolls about 20% farther |
+| Tournament | 14 | about 40% farther, with the most break |
+
+The putters are rated on a medium green, so on faster greens each one reaches farther (the gauge shows the real distance, e.g. Mid · 63 ft on tournament greens) and you need a softer stroke. Approach shots also release more on fast greens. The putting line, the slope arrow and the contour grid all account for the speed. The lie panel shows the speed while you putt.
+
+### Mulligans
+
+The host can allow mulligans in the lobby: **No mulligans** (the default), **1 per hole**, **3 per round** or **Unlimited**. After you hit a shot, a gold **Mulligan** button appears beside Chat (or press **U**). It puts your ball back where it was and takes the stroke off, as if the shot never happened. You can use it until the next shot is played, and only for your own shot. The button shows how many you have left, and the scorecard shows how many each player has used. Rounds with mulligans are just for fun: official rounds don't allow them.
+
+### Tournaments and official rounds
+
+A tournament lets everyone play the same course under the same conditions without being online at the same time. It's like an offline tournament where each player turns in a card.
+
+1. **Host it:** on the clubhouse screen, choose **Tournaments**, give it a name, and pick the course, wind, green speed and difficulty (everyone on one difficulty, or each player picks and it's shown on the board). You get a code like `OPEN-4827` and a link to send out. Mulligans are always off.
+2. **Play it:** each player opens the link (or types the code under Tournaments) and chooses **Play my official round**, alone or with others who join that round's game code. The lobby locks the course and conditions to the host's choices.
+3. **The card is posted automatically.** The server plays every shot, so it writes each player's scores to the leaderboard hole by hole. There's nothing to upload and nothing that can be edited afterward. Everyone gets the **same pin positions and the same wind on each hole**, so the scores are fair to compare.
+4. **The leaderboard** updates live for anyone viewing it: finished cards ranked by total (F), rounds in progress (thru N), WD if someone quit and DNF if a round was abandoned. When a round ends, the scorecard has a **See the leaderboard** button.
+
+Each name posts one card per tournament. The host (on the device that created the tournament) sees a **×** on each row to take a card off the board, for example so someone whose round was cut short can play again, and can delete the whole tournament.
+
+### Chat and voice
+
+- **Chat:** type in the box in the lobby. On the course, press **T** or tap **Chat** to open the chat window. **Drag its title bar** to put it anywhere, **drag the gold corner** to resize it, press **–** to minimize it to a small bar (with an unread count) and **×** to close it. The game remembers where you put it, its size, and whether it's minimized. While it's closed or minimized, new messages pop up briefly above the buttons, and the Chat button turns gold with the number of unread messages. Typing in the chat never moves your club or swings.
+- **Chat style:** Menu → **Chat** switches between the **text box window** described above and **fading lines**. With fading lines there's no window: new messages appear over the bottom of the view and fade after about 10 seconds. Press **T** or tap **Chat** to get a one-line box, type, and press **Enter** to send (**Esc** cancels). While you type, the last six messages stay up above the box. Each player picks their own style, and the game remembers it.
+- **Voice:** click **Join voice** in the lobby or on the course, and allow the microphone. **Mute** silences you, and the strip at the bottom of the screen shows who's on voice. Names light up green when someone is talking. Audio goes directly between players' devices, not through the server. Voice needs the **https://** address, which GoDaddy provides automatically when you publish. Use headphones if you hear an echo.
+
+### The Devastator
+
+Make a **birdie or better** and you earn the **Devastator** for the next hole. It's a bonus driver that carries **300 yards** at 100%, 50 more than the regular driver, and about 360 at 120%. The hole opens with an announcement, the club shows in red in your panel, and its shots fly with an orange trail. It's picked for you on the tee when the hole is long enough. It lasts for that one hole, so make another birdie to keep it. A birdie on the last hole doesn't carry over.
+
+**Contour grid (every difficulty).** When you have the putter out, grid lines one yard apart are draped over the putting surface, colored by height compared with the cup, like Links 2001: blue and purple are lower, green is level with the cup, and yellow, orange and pink are higher. A color scale on the left runs from 12 inches below the cup (−12") to 12 above (+12"), with an arrow at your ball's height and your lie underneath. Putts are aimed with a red-and-white striped pole and a white line from the ball. **Drag the pole anywhere on the green**: a yellow arrow at its foot points downhill at that spot, longer on steeper ground and labeled with the slope (for example 1.8%), and a tag above it shows its distance from your ball. Other players see the pole move as you drag it. Turn it on or off with **G** or the **Grid** button; the game remembers your choice.
+
+**Wuss perk: the putting line.** Players on Wuss get a **Show line** button (or press **L**) when putting. It draws the ball's exact path into the cup, puts a blue ring where to aim, and says how much power to use. The game works it out with the same physics the server uses, so following it sinks the putt (as long as the third click lands in the perfect zone). The choice is remembered for next time.
+
+### Three putters
+
+| Putter | 100% rolls (flat green) | Best for |
+|---|---|---|
+| Short putter | 21 ft (7 yds) | tap-ins and short putts, with fine control |
+| Mid putter | 45 ft (15 yds) | most putts |
+| Long putter | 90 ft (30 yds) | lag putts from across the green |
+
+Power is a share of that distance, so 50% with the mid putter rolls about 22 feet on flat ground. On the green the game picks the shortest putter that comfortably reaches; use **+ / −** (or ↑/↓) to switch. The gauge shows which one you have, for example "Mid · 45 ft". Uphill putts need more and downhill putts less, so read the grid and the slope arrow.
+
+## Putting it on GoDaddy (same routine as Family Game Night)
+
+This app follows GoDaddy Node.js Hosting's rules: `package.json` at the top level, `build` and `start` scripts, and the port read from GoDaddy.
+
+1. Create a GitHub repo (for example `lbrock3/just-tap-it-in`) and push this folder to it. `node_modules` is already excluded by `.gitignore`.
+2. At **godaddy.com/hosting/nodejs**, click **Start for Free**, connect GitHub, and pick the repo and branch `main`. GoDaddy runs `npm install`, `npm run build` (which does nothing here) and `npm start`.
+3. Open the preview link and test on two devices: create a game on one, join on the other, and play a hole.
+4. Publish it. That uses the Web Hosting plan you already have for Family Game Night. Then connect the domain you bought for the game in the app's **Settings**.
+
+After that, every `git push` redeploys.
+
+**If some players can't hear each other on voice** (rare; it happens on strict school or office networks), add a TURN relay under the app's **Secrets / environment variables**: `TURN_URL`, `TURN_USER` and `TURN_PASS`. These are the same settings your Family Game Night app uses, so you can reuse the values.
+
+**Keeping tournament leaderboards between deploys:** leaderboards are saved in a file, `data/tournaments.json`, inside the app folder. If a new deploy from GitHub replaces the app folder, add an environment variable `DATA_DIR` pointing to a folder outside it (for example your home folder's `jtii-data`), so the leaderboards survive updates. A round that's in progress when the app restarts can't be finished and shows as DNF. The `data/` folder is in `.gitignore`, so test leaderboards never go to GitHub.
+
+Check **Logs** if something goes wrong: the start-up line reads `Just Tap It In listening on port ... (N courses)`.
+
+## Courses
+
+Courses are JSON files in `courses/`. Every file there appears in the course menu automatically, so adding a course means dropping in the file and pushing. The included **Pinecrest Hollow** is an original 9-hole course, built from simple shapes:
+
+```json
+{
+  "name": "Loblolly", "par": 4, "width": 150, "length": 450,
+  "tee": [75, 15],
+  "fairway": [{"path": [[75, 45], [70, 200], [90, 372]], "width": 36}],
+  "green": {"center": [92, 405], "rx": 15, "ry": 19, "angle": 8, "slope": [0.0, 0.02]},
+  "bunkers": [{"center": [52, 232], "rx": 9, "ry": 6, "angle": -20}],
+  "water": [{"center": [116, 250], "rx": 16, "ry": 62}],
+  "elevation": {"tee": 2, "green": 6, "hills": [[112, 160, 40, 3]]}
+}
+```
+
+All units are yards. `x` runs across the hole and `y` runs from the tee toward the green.
+
+### Building a real course (Augusta, your home course, ...)
+
+`courses/augusta_national.json` was built this way. You need two files for the course's area:
+
+1. **Layout from OpenStreetMap:** the holes (`golf=hole` lines with `ref` and `par`), fairways, greens, tees, bunkers, water, creeks, woods and trees. Either a GeoJSON export from overpass-turbo.eu or raw Overpass/OSM JSON works.
+2. **Elevation from USGS 3DEP:** a 1-metre GeoTIFF. The easiest way is the 3DEP ImageServer "exportImage" with a box in UTM metres, for example `https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?bbox=XMIN,YMIN,XMAX,YMAX&bboxSR=32617&imageSR=32617&size=W,H&format=tiff&pixelType=F32&f=image` (Georgia is UTM zone 17).
+
+Then run:
+
+```
+python3 tools/import_course.py --geojson layout.json --dem elevation.tif --utm-zone 17 --name "My Course" --out courses/my_course.json
+```
+
+(needs `pip install numpy tifffile scipy`)
+
+The importer:
+- keeps each hole's real name, par and **yardage measured along the hole**, so doglegs aren't shortened
+- uses the mapped **pin** position plus three more spread over each green
+- stores each hole's **dogleg corners**, so tee shots aim down the fairway rather than at the flag through the trees
+- turns **creeks** mapped as lines into water
+- **tames the greens:** lidar greens carry small bumps and steep edge banks, so each green is smoothed, and its tilt and contours are scaled down only as far as needed to make it puttable (about 2.5% typical slope). Add `--raw-greens` to skip this.
+- when two holes share a number (a par-3 course next door), keeps the longer one
+
+Use `--dem-bbox xmin,ymin,xmax,ymax` if your TIFF has no geographic tags.
+
+**Augusta National:** the course is a real, trademarked club. Keep `courses/augusta_national.json` out of a public GitHub repo (use a private repo for deploying), and don't advertise it on a public site. The data comes from OpenStreetMap contributors (ODbL) and USGS 3DEP (public domain).
+
+## Project layout
+
+```
+server.js            web server + game rooms (Socket.IO)
+server/game.js       rules: turns, honors, penalties, scoring
+shared/course.js     course generation (same code in browser and server)
+shared/settings.js     wind levels, green speeds and mulligan rules the host can pick
+server/tournaments.js  tournaments: codes, saved cards and leaderboards (data/tournaments.json)
+shared/physics.js    ball flight, bounce, roll, putting, clubs
+public/index.html    page, menus and lobby
+public/js/main.js    game screen, swing meter, panel, map, scorecard
+public/js/render.js  3D ray-caster and tree sprites
+public/js/audio.js   synthesized sound effects
+public/js/voice.js   voice chat (WebRTC, device to device)
+public/js/render_plus.js  the enhanced 3D view (lighting, shadows, haze, shaded trees)
+public/js/chatwin.js the movable, resizable chat window
+public/fonts/        Inter and Space Grotesk (SIL Open Font License), bundled so no outside downloads
+shared/puttline.js   Wuss-mode putting line
+courses/             course files
+tools/               real-course importer (Python)
+```
+
+## License
+
+MIT. Imported course data credits OpenStreetMap contributors (ODbL) and USGS 3DEP (public domain).

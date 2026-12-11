@@ -1,0 +1,1564 @@
+// Just Tap It In browser client.
+import { Course, GREEN, FRINGE, SAND, TERRAIN_NAMES, BASE_COLORS } from "/shared/course.js";
+import { CLUBS, PUTTER, DEVASTATOR, SURFACE, suggestClub, suggestPutter, isPutter, putterReach } from "/shared/physics.js";
+import { WIND_LEVELS, GREEN_SPEEDS, MULLIGAN_RULES, cleanSettings, describeSettings, mulligansLeft } from "/shared/settings.js";
+import { findPuttLine } from "/shared/puttline.js";
+const DEV_RED = "#e01818";
+import { Renderer, Camera, shotCamera, renderOverhead, contourColor, CONTOUR_STOPS } from "./render.js";
+import { RendererPlus } from "./render_plus.js";
+import { unlockAudio, play } from "./audio.js";
+import { Voice } from "./voice.js";
+import { ChatWindow } from "./chatwin.js";
+
+const voice = new Voice();
+window.__voiceRef = voice;   // for debugging
+
+const SW = 640, SH = 480, VH = 480;   // the course view fills the whole screen
+const WHITE = "#fff";
+const PCOL = ["#ffffff", "#ffdc28", "#5ac8ff", "#ff7878", "#be8cff", "#78ffa0", "#ffaa50", "#ff8cdc"];
+const FONT = (px, bold = true) => `${bold ? 600 : 400} ${px}px Inter, "Segoe UI", Verdana, sans-serif`;
+
+const $ = (id) => document.getElementById(id);
+const canvas = $("game");
+const ctx = canvas.getContext("2d");
+ctx.setTransform(2, 0, 0, 2, 0, 0);
+// Two looks for the 3D view: "enhanced" (full resolution, lighting and shadows)
+// and "classic" (the chunky 640x480 Links 386 style).  Menu > Graphics.
+const viewCanvas = document.createElement("canvas");
+const vctx = viewCanvas.getContext("2d");
+let renderer = null, VS = 1;   // VS = view pixels per game pixel
+const renderers = {};
+function useGraphics(mode) {
+  const enhanced = mode !== "classic";
+  VS = enhanced ? 2 : 1;
+  renderer = renderers[mode] ||= enhanced ? new RendererPlus(SW * 2, VH * 2) : new Renderer(SW, VH);
+  viewCanvas.width = SW * VS; viewCanvas.height = VH * VS;
+}
+let GFX = localStorage.getItem("fw386-gfx") === "classic" ? "classic" : "enhanced";
+useGraphics(GFX);
+// the renderer's camera: the game camera scaled up to the view's resolution
+const viewCam = (cam) => VS === 1 ? cam : new Camera(cam.x, cam.y, cam.z, cam.yaw, cam.horizon * VS, cam.f * VS);
+// distance to whatever is drawn at a game pixel (Infinity for sky)
+function depthAt(sx, sy) {
+  const W = SW * VS;
+  return renderer.zbuf[((sy * VS) | 0) * W + ((sx * VS) | 0)];
+}
+
+// ------------------------------------------------------------ swing meter
+class Swing {
+  static BACK = 85; static DOWN = 150; static MAX = 120; static MIN = -15;
+  constructor() { this.reset(); }
+  reset() { this.state = "idle"; this.pos = 0; this.power = null; this.acc = null; }
+  click() {
+    if (this.state === "idle") { this.state = "back"; this.pos = 0; }
+    else if (this.state === "back") { this.power = this.pos; this.state = "down"; }
+    else if (this.state === "down") { this.acc = this.pos; this.state = "done"; }
+  }
+  update(dt) {
+    if (this.state === "back") {
+      this.pos += Swing.BACK * dt;
+      if (this.pos >= Swing.MAX) { this.pos = this.power = Swing.MAX; this.state = "down"; }
+    } else if (this.state === "down") {
+      this.pos -= Swing.DOWN * (1 + Math.max(0, (this.power || 0) - 100) / 40) * dt;
+      if (this.pos <= Swing.MIN) { this.pos = this.acc = Swing.MIN; this.state = "done"; }
+    }
+  }
+}
+
+// ------------------------------------------------------------ app state
+const S = {
+  mode: "title",          // title | lobby | play
+  socket: null,
+  session: null,          // {code, clientId, token}
+  myPids: new Set(),
+  isHost: false,
+  courses: [],
+  course: null, courseFile: null,
+  state: null, hole: null, holeIdx: null,
+  view: null, cam: null, viewYaw: 0, turnKey: null,
+  aimYaw: 0, club: 0, swing: new Swing(),
+  anim: null, banner: null, pending: [],
+  showMap: localStorage.getItem("fw386-map") !== "0", mapTimer: 0, menuOpen: false, hud: [], cardBottom: 100, bigMap: localStorage.getItem("fw386-bigmap") === "1", dragMap: false, showGrid: localStorage.getItem("fw386-grid") !== "0", showCard: false, overhead: null,
+  remoteAim: null, remoteClub: null, waitingShot: false, shotFired: false,
+  menuBg: null, notice: null, buttons: [],
+  chat: [], chatOpen: false,
+  showLine: localStorage.getItem("fw386-line") === "1", puttLine: null, puttLineKey: null,
+};
+window.__fairway = S;   // handy for debugging in the browser console
+window.__fairwaySetupTurn = (p) => setupTurn(p);   // used by the screenshot tests
+
+// ------------------------------------------------------------ networking
+function connect() {
+  if (S.socket) return S.socket;
+  const sock = io({ reconnectionDelayMax: 4000 });
+  S.socket = sock;
+  sock.on("connect", () => {
+    if (S.session) {
+      sock.emit("rejoin", S.session, (r) => {
+        if (!r.ok) { S.session = null; sessionStorage.removeItem("fw386"); toTitle("That game has ended."); }
+        else { S.myPids = new Set(r.players); S.isHost = r.host; }
+      });
+    }
+  });
+  voice.attach(sock);
+  sock.on("chat-history", (list) => { S.chat = list.map(m => ({ ...m, recv: 0 })); renderLobbyChat(); chatWin.setMessages(S.chat); });
+  sock.on("chat", (m) => {
+    S.chat.push({ ...m, recv: performance.now() });
+    if (S.chat.length > 40) S.chat.shift();
+    renderLobbyChat();
+    chatWin.add(m);
+    play("tick");
+  });
+  sock.on("lobby", (info) => showLobby(info));
+  sock.on("state", (st) => { S.pending.push({ t: "state", st }); if (S.mode !== "play") enterPlay(); });
+  sock.on("shot", (m) => S.pending.push({ t: "shot", m }));
+  sock.on("aim", (m) => {
+    if (!S.state || m.pid !== S.state.turn) return;
+    S.remoteAim = m.yaw; S.remoteClub = m.club; S.remoteAimDist = m.dist;
+    // a watcher's view turns with the player when they rotate well away from it
+    if (!S.myPids.has(m.pid) && S.view && !S.anim && Math.abs(angDiff(m.yaw, S.viewYaw)) > 0.42) { S.aimYaw = m.yaw; renderView(); }
+  });
+  sock.on("notice", (n) => { S.notice = [n, 4]; if (S.mode === "lobby") { $("lobby-msg").textContent = n; $("btn-start").disabled = false; } });
+  sock.on("t-update", (t) => { if (S.tour && S.tour.code === t.code) showTourBoard(t); });
+  sock.on("disconnect", () => { if (S.mode === "play") S.notice = ["Connection lost - reconnecting...", 3]; });
+  return sock;
+}
+
+function saveSession(r) {
+  S.session = { code: r.code, clientId: r.clientId, token: r.token };
+  sessionStorage.setItem("fw386", JSON.stringify(S.session));
+  S.myPids = new Set(r.players);
+  S.isHost = r.host;
+  const u = new URL(location.href); u.searchParams.set("room", r.code);
+  history.replaceState(null, "", u);
+}
+
+const DIFF = { wuss: { label: "Wuss", window: 2.5 }, normal: { label: "Normal", window: 1.0 }, bigdawwg: { label: "Big Dawwg", window: 0.5 } };
+function difficulty() {
+  const v = $("difficulty").value;
+  localStorage.setItem("fw386-diff", v);
+  return v;
+}
+
+function names() {
+  const v = $("names").value.trim() || "Player";
+  localStorage.setItem("fw386-names", v);
+  return v.split(",").map(s => s.trim()).filter(Boolean);
+}
+
+$("btn-create").onclick = () => {
+  unlockAudio();
+  $("title-msg").textContent = "";
+  connect().emit("create", { names: names(), course: $("course").value, difficulty: difficulty(), settings: savedSettings() }, (r) => {
+    if (!r.ok) { $("title-msg").textContent = r.error; return; }
+    saveSession(r);
+  });
+};
+$("btn-join").onclick = () => {
+  unlockAudio();
+  const code = $("code").value.trim();
+  if (!code) { $("title-msg").textContent = "Type the game code your friend sent you."; return; }
+  connect().emit("join", { code, names: names(), difficulty: difficulty() }, (r) => {
+    if (!r.ok) { $("title-msg").textContent = r.error; return; }
+    saveSession(r);
+  });
+};
+$("code").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btn-join").click(); });
+$("names").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btn-create").click(); });
+$("btn-start").onclick = () => { unlockAudio(); S.socket.emit("start"); $("btn-start").disabled = true; $("lobby-msg").textContent = "Loading the course..."; };
+$("btn-leave").onclick = () => leaveGame();
+$("btn-copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("share-link").value); $("lobby-msg").textContent = "Link copied. Send it to your friends."; }
+  catch { $("share-link").select(); }
+};
+$("lobby-course").onchange = () => S.socket.emit("course", $("lobby-course").value);
+
+// Wind and green speed: the host picks them in the lobby (remembered for the next game you host)
+function savedSettings() { try { return cleanSettings(JSON.parse(localStorage.getItem("fw386-conditions")) || {}); } catch { return cleanSettings(); } }
+$("lobby-wind").innerHTML = Object.entries(WIND_LEVELS).map(([k, v]) =>
+  `<option value="${k}">${v.label}${v.mph.length > 1 ? ` (${Math.min(...v.mph)}–${Math.max(...v.mph)} mph)` : ""}</option>`).join("");
+$("lobby-greens").innerHTML = Object.entries(GREEN_SPEEDS).map(([k, v]) =>
+  `<option value="${k}">${v.label} (stimp ${v.stimp})</option>`).join("");
+function sendSettings() {
+  const s = cleanSettings({ wind: $("lobby-wind").value, greens: $("lobby-greens").value, mulligans: $("lobby-mull").value });
+  localStorage.setItem("fw386-conditions", JSON.stringify(s));
+  S.socket.emit("settings", s);
+}
+$("lobby-mull").innerHTML = Object.entries(MULLIGAN_RULES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
+$("lobby-wind").onchange = sendSettings;
+$("lobby-greens").onchange = sendSettings;
+$("lobby-mull").onchange = sendSettings;
+$("course").onchange = () => { S.menuBg = null; loadMenuBackground(); };
+
+function leaveGame() {
+  voice.leave();
+  S.chat = []; closeChat();
+  if (S.socket) { S.socket.emit("leave"); S.socket.disconnect(); S.socket = null; }
+  S.session = null;
+  sessionStorage.removeItem("fw386");
+  const u = new URL(location.href); u.searchParams.delete("room"); history.replaceState(null, "", u);
+  toTitle("");
+}
+
+function toTitle(msg) {
+  resetPlay();
+  chatWin.setEnabled(false);
+  hideChatLine();
+  S.mode = "title";
+  $("overlay").classList.remove("hidden");
+  $("screen-title").classList.remove("hidden");
+  $("screen-lobby").classList.add("hidden");
+  $("screen-tour").classList.add("hidden");
+  $("title-msg").textContent = msg || "";
+}
+
+// ------------------------------------------------------------ chat + voice
+function sendChat(text) {
+  text = (text || "").trim();
+  if (text && S.socket) S.socket.emit("chat", text);
+}
+
+function renderLobbyChat() {
+  const box = $("lobby-chat");
+  box.innerHTML = S.chat.slice(-30).map(m => `<div><b>${escapeHtml(m.from)}:</b> ${escapeHtml(m.text)}</div>`).join("");
+  box.scrollTop = box.scrollHeight;
+}
+
+$("btn-lobby-send").onclick = () => { sendChat($("lobby-chat-input").value); $("lobby-chat-input").value = ""; };
+$("lobby-chat-input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btn-lobby-send").click(); });
+
+const chatWin = new ChatWindow({ stage: $("stage"), onSend: (t) => sendChat(t), colorFor: (i) => PCOL[i % 8] });
+// Chat button / T: open the window (or bring it back from minimized); press again to minimize
+function openChat() {
+  if (S.chatStyle === "fade") { S.chatTyping ? hideChatLine() : showChatLine(); return; }
+  if (chatWin.visible && !chatWin.min && document.activeElement !== $("cw-input")) chatWin.focus();
+  else if (chatWin.visible && !chatWin.min) chatWin.setMin(true);
+  else chatWin.summon();
+}
+function closeChat() { $("cw-input").blur(); hideChatLine(); }
+
+// Chat style (Menu): "window" = the movable chat window, "fade" = lines that
+// fade out over the view, with a one-line box to type in.
+S.chatStyle = localStorage.getItem("fw386-chatstyle") === "fade" ? "fade" : "window";
+S.chatTyping = false;
+const chatLine = $("chatline"), chatLineInput = $("cl-input");
+function chatWindowAllowed() { return S.mode === "play" && S.chatStyle === "window"; }
+function setChatStyle(style) {
+  S.chatStyle = style;
+  localStorage.setItem("fw386-chatstyle", style);
+  hideChatLine();
+  chatWin.unread = 0;
+  chatWin.setEnabled(chatWindowAllowed());
+}
+function showChatLine() {
+  S.chatTyping = true;
+  chatLine.classList.remove("hidden");
+  setTimeout(() => chatLineInput.focus(), 0);
+}
+function hideChatLine() {
+  S.chatTyping = false;
+  chatLineInput.value = "";
+  chatLine.classList.add("hidden");
+  chatLineInput.blur();
+}
+chatLineInput.addEventListener("keydown", (e) => {
+  e.stopPropagation();                       // typing never swings the club
+  if (e.key === "Enter") { const t = chatLineInput.value.trim(); if (t) sendChat(t); hideChatLine(); }
+  else if (e.key === "Escape") hideChatLine();
+});
+chatLineInput.addEventListener("blur", () => { if (S.chatTyping) setTimeout(() => { if (document.activeElement !== chatLineInput) hideChatLine(); }, 0); });
+function chatLineTop() {   // top of the typing box, in game pixels
+  const st = $("stage").getBoundingClientRect(), r = chatLine.getBoundingClientRect();
+  return st.height ? (r.top - st.top) / st.height * SH : SH - 80;
+}
+
+async function toggleVoice() {
+  unlockAudio();
+  if (voice.on) { voice.leave(); updateVoiceUi(); return; }
+  try { await voice.join(); }
+  catch { S.notice = [voice.error || "Couldn't start voice chat", 5]; $("voice-status").textContent = voice.error; }
+  updateVoiceUi();
+}
+function toggleMute() { voice.toggleMute(); updateVoiceUi(); }
+$("btn-voice").onclick = toggleVoice;
+$("btn-mute").onclick = toggleMute;
+
+function updateVoiceUi() {
+  $("btn-voice").textContent = voice.on ? "Leave voice" : "Join voice";
+  $("btn-mute").classList.toggle("hidden", !voice.on);
+  $("btn-mute").textContent = voice.muted ? "Unmute" : "Mute";
+  const st = voice.status();
+  const names = st.others.map(o => `${o.talking ? "\u{1F50A}" : o.muted ? "\u{1F507}" : "\u{1F508}"} ${o.name}`);
+  if (voice.on) names.unshift(`${voice.muted ? "\u{1F507}" : st.talking ? "\u{1F50A}" : "\u{1F3A4}"} you`);
+  $("voice-status").textContent = names.length ? names.join("   ") : (voice.error || "");
+}
+
+function showLobby(info) {
+  S.mode = "lobby";
+  S.isHost = info.host === S.session?.clientId;
+  $("overlay").classList.remove("hidden");
+  $("screen-title").classList.add("hidden");
+  $("screen-tour").classList.add("hidden");
+  $("screen-lobby").classList.remove("hidden");
+  $("lobby-code").textContent = info.code;
+  const u = new URL(location.origin); u.searchParams.set("room", info.code);
+  $("share-link").value = u.href;
+  $("lobby-players").innerHTML = info.players.map((p, i) =>
+    `<li class="${p.connected ? "" : "away"}"><span class="dot" style="background:${PCOL[i % 8]}"></span>${escapeHtml(p.name)} <small>- ${(DIFF[p.difficulty] || DIFF.normal).label}</small>${p.connected ? "" : " (away)"}</li>`).join("");
+  const conds = cleanSettings(info.settings), tour = info.tournament;
+  const canSet = S.isHost && !tour;
+  $("lobby-settings-wrap").classList.toggle("hidden", !canSet);
+  $("lobby-course-wrap").classList.toggle("hidden", !canSet);
+  if (canSet) { $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-mull").value = conds.mulligans; }
+  $("lobby-course-name").textContent = canSet ? (conds.mulligans !== "off" ? "Rounds with mulligans are just for fun. For an official card, play a tournament round." : "")
+    : `Course: ${info.courseName} \u00B7 ${describeSettings(conds)}`;
+  $("lobby-tour").classList.toggle("hidden", !tour);
+  if (tour) $("lobby-tour").textContent = `Official round in ${tour.name} (${tour.code}). The tournament host set the course and conditions, and every card goes on the leaderboard as you play. Friends can join this round with the game code above.`;
+  if (S.isHost) $("lobby-course").value = info.courseFile;
+  $("btn-start").classList.toggle("hidden", !S.isHost);
+  $("btn-start").disabled = false;
+  $("lobby-msg").textContent = S.isHost ? "Press Tee off when everyone is here." : "Waiting for the host to tee off...";
+  if (info.courseFile !== $("course").value && S.courses.some(c => c.file === info.courseFile)) {
+    $("course").value = info.courseFile; S.menuBg = null; loadMenuBackground();
+  }
+}
+
+function escapeHtml(s) { return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+function enterPlay() {
+  S.mode = "play";
+  chatWin.setEnabled(chatWindowAllowed());
+  $("overlay").classList.add("hidden");
+}
+
+// ------------------------------------------------------------ courses
+const courseCache = new Map();
+async function loadCourse(file) {
+  if (!courseCache.has(file)) {
+    courseCache.set(file, (async () => {
+      const spec = await (await fetch(`/courses/${encodeURIComponent(file)}`)).json();
+      return new Course(spec).prepare();
+    })());
+  }
+  return courseCache.get(file);
+}
+
+async function loadMenuBackground() {
+  const file = $("course").value;
+  if (!file) return;
+  try {
+    const c = await loadCourse(file);
+    if ($("course").value !== file) return;
+    const h = c.hole(0);
+    const [tx, ty] = h.tee, [px, py] = h.pin;
+    const cam = shotCamera(h, tx, ty, Math.atan2(px - tx, py - ty), false, VH);
+    cam.horizon = Math.round(SH * 0.45);
+    const k = GFX === "classic" ? 1 : 2;
+    const r = k === 1 ? new Renderer(SW, SH, 420) : (renderers.title ||= new RendererPlus(SW * 2, SH * 2));
+    const img = r.render(h, k === 1 ? cam : new Camera(cam.x, cam.y, cam.z, cam.yaw, cam.horizon * 2, cam.f * 2));
+    const cv = document.createElement("canvas"); cv.width = SW * k; cv.height = SH * k;
+    cv.getContext("2d").putImageData(img, 0, 0);
+    S.menuBg = cv;
+  } catch (e) { console.warn(e); }
+}
+
+async function initTitle() {
+  $("names").value = localStorage.getItem("fw386-names") || "";
+  if (DIFF[localStorage.getItem("fw386-diff")]) $("difficulty").value = localStorage.getItem("fw386-diff");
+  const params = new URLSearchParams(location.search);
+  if (params.get("room")) $("code").value = params.get("room");
+  try { S.courses = await (await fetch("/api/courses")).json(); } catch { S.courses = []; }
+  const opts = S.courses.map(c => `<option value="${c.file}">${escapeHtml(c.name)} (${c.holes} holes, par ${c.pars.reduce((a, b) => a + b, 0)})</option>`).join("");
+  $("course").innerHTML = opts; $("lobby-course").innerHTML = opts; $("tour-course").innerHTML = opts;
+  loadMenuBackground();
+  const saved = sessionStorage.getItem("fw386");
+  if (saved) { S.session = JSON.parse(saved); connect(); }
+  else if (params.get("tour")) openTour(params.get("tour"));
+}
+
+// ------------------------------------------------------------ play: messages
+function resetPlay() {
+  Object.assign(S, { state: null, hole: null, holeIdx: null, view: null, cam: null, turnKey: null, anim: null,
+    banner: null, pending: [], showMap: false, mapTimer: 0, showCard: false, overhead: null, remoteAim: null,
+    remoteClub: null, waitingShot: false, shotFired: false, course: null, courseFile: null, devBanner: null });
+  S.swing.reset();
+}
+
+const busy = () => S.anim !== null || (S.banner !== null && S.banner[2]);
+let processing = false;
+
+async function processMessages() {
+  if (processing) return;
+  processing = true;
+  try {
+    while (S.pending.length && !busy()) {
+      const m = S.pending.shift();
+      if (m.t === "state") await applyState(m.st);
+      else if (m.t === "shot") startAnim(m.m);
+    }
+  } finally { processing = false; }
+}
+
+async function applyState(st) {
+  if (st.courseFile && st.courseFile !== S.courseFile) {
+    S.notice = ["Loading course...", 30];
+    S.course = await loadCourse(st.courseFile);
+    S.courseFile = st.courseFile;
+    S.notice = null;
+  }
+  S.state = st;
+  if (!S.course) return;
+  if (st.hole !== S.holeIdx) {
+    S.holeIdx = st.hole;
+    S.hole = S.course.hole(st.hole);
+    S.overhead = null;
+    S.showCard = false;
+    const h = S.hole;
+    S.banner = [`Hole ${h.number}  -  ${h.name}  -  Par ${h.par}, ${h.yardage} yds`, 3.0, false];
+    if (st.hole === 0 && st.tournament) S.notice = [`Official round: ${st.tournament.name}. Your card goes on the leaderboard as you play.`, 5];
+    const dev = st.players.filter(p => p.devastator).map(p => p.name);
+    if (dev.length) {
+      S.devBanner = [`${dev.join(" & ")} earned the DEVASTATOR for this hole!`, 4.0];
+      play("fanfare");
+    }
+    // build the next hole in the background so it's ready
+    if (st.hole + 1 < S.course.length) setTimeout(() => S.course.hole(st.hole + 1), 1500);
+  }
+  if (S.hole) S.hole.greenMu = GREEN_SPEEDS[cleanSettings(st.settings).greens].mu;
+
+  S.hole.pin = st.pin;
+  if (st.phase === "playing" && st.turn !== null) {
+    const p = st.players[st.turn];
+    const key = JSON.stringify([st.hole, p.id, p.ball, p.strokes]);
+    if (key !== S.turnKey) { S.turnKey = key; setupTurn(p); }
+  } else {
+    S.turnKey = null;
+    if (st.phase === "hole_done" || st.phase === "round_done") S.showCard = true;
+  }
+}
+
+function ballInfo(p) {
+  const h = S.hole, [bx, by] = p.ball, [px, py] = h.pin;
+  return { bx, by, d: Math.hypot(px - bx, py - by), lie: h.terrainAt(bx, by), dh: h.heightAt(px, py) - h.heightAt(bx, by) };
+}
+
+function setupTurn(p) {
+  const { bx, by, d, lie, dh } = ballInfo(p);
+  const [px, py] = S.hole.pin;
+  S.aimYaw = Math.atan2(px - bx, py - by);
+  S.remoteAimDist = null; S.dragPole = false; S.dragMap = false;
+  const putting = lie === GREEN || (lie === FRINGE && d < 18);
+  S.aimDist = putting ? d : null;
+  // doglegs: aim down the fairway at the next corner of the hole until you're past it
+  if (!putting) {
+    const corner = (S.hole.route || []).find(([cx, cy]) =>
+      Math.hypot(cx - bx, cy - by) > 40 && Math.hypot(px - cx, py - cy) < d - 20);
+    if (corner) {
+      const cd = Math.hypot(corner[0] - bx, corner[1] - by);
+      S.aimYaw = Math.atan2(corner[0] - bx, corner[1] - by);
+      S.aimDist = cd;
+    }
+  }
+  S.club = putting ? suggestPutter(d, S.hole) : suggestClub(d + dh, lie, !!p.devastator, S.hole);
+  S.swing.reset();
+  S.remoteAim = null; S.remoteClub = null; S.waitingShot = false; S.shotFired = false;
+  renderView();
+}
+
+// A golf ball: white with a soft shadow and a faint rim so it shows on light grass.
+function drawWhiteBall(c, x, y, r) {
+  c.fillStyle = "rgba(0,0,0,0.28)";
+  c.beginPath(); c.ellipse(x + r * 0.35, y + r * 0.75, r * 1.05, r * 0.45, 0, 0, Math.PI * 2); c.fill();
+  c.fillStyle = "#ffffff";
+  c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+  if (r >= 2) { c.strokeStyle = "rgba(60,70,60,0.45)"; c.lineWidth = 0.6; c.stroke(); }
+}
+
+function renderView() {
+  const st = S.state, p = st.players[st.turn];
+  const [bx, by] = p.ball;
+  const putting = isPutter(S.club);
+  S.cam = shotCamera(S.hole, bx, by, S.aimYaw, putting, VH);
+  const vc = viewCam(S.cam), VW = SW * VS, VHH = VH * VS;
+  const img = renderer.render(S.hole, vc);
+  if (putting && S.showGrid) renderer.drawGreenGrid(img, S.hole, vc, S.hole.heightAt(...S.hole.pin));
+  vctx.putImageData(img, 0, 0);
+  // every ball still in play, including your own when it's in view: white
+  for (const q of st.players) {
+    if (q.holed) continue;
+    const g = S.hole.heightAt(...q.ball);
+    const pr = vc.project(q.ball[0], q.ball[1], g + 0.025, VW);
+    if (!pr || pr[0] < 0 || pr[0] >= VW || pr[1] < 0 || pr[1] >= VHH) continue;
+    if (renderer.zbuf[(pr[1] | 0) * VW + (pr[0] | 0)] < pr[2] - 1) continue;
+    drawWhiteBall(vctx, pr[0], pr[1], Math.max(1.4 * VS, 0.04 / pr[2] * vc.f));
+  }
+  S.view = viewCanvas;
+  S.viewYaw = S.aimYaw;
+}
+
+const myTurn = () => {
+  const st = S.state;
+  return st && st.phase === "playing" && S.myPids.has(st.turn) && !busy() && !S.waitingShot && !S.shotFired;
+};
+
+// ------------------------------------------------------------ animation
+function startAnim(m) {
+  const st = S.state, p = st.players[m.pid];
+  if (!S.view || S.turnKey === null || JSON.parse(S.turnKey)[1] !== m.pid) {
+    S.turnKey = JSON.stringify([st.hole, p.id, p.ball, p.strokes]);
+    setupTurn(p);
+  }
+  if (!S.myPids.has(m.pid)) {
+    S.aimYaw = m.yaw;
+    if (Math.abs(angDiff(S.aimYaw, S.viewYaw)) > 0.3) renderView();
+  }
+  S.anim = { m, path: m.result.path, i: 0, pid: m.pid };
+  play(m.club === DEVASTATOR ? "boom" : !isPutter(m.club) ? "hit" : "tick");
+  S.waitingShot = false;
+}
+
+function finishAnim() {
+  const m = S.anim.m, r = m.result;
+  S.anim = null;
+  const name = S.state.players[m.pid].name;
+  let text;
+  if (r.outcome === "holed") { play("cup"); text = `${name}: in the hole!  ${m.scoreMsg || ""}`; }
+  else if (r.outcome === "water") { play("splash"); text = `${name}: in the water - 1 stroke penalty`; }
+  else if (r.outcome === "woods") { play("tree"); text = `${name}: lost in the woods - drop, 1 stroke penalty`; }
+  else {
+    const dist = r.total;
+    text = `${m.lieName}  -  ${dist >= 10 || !isPutter(m.club) ? `${Math.round(dist)} yds` : `${Math.round(dist * 3)} ft`}`;
+    if (r.hitTree) { text = "Hit a tree!  " + text; play("tree"); }
+    text += m.toPin >= 20 ? `  -  ${Math.round(m.toPin)} yds to pin` : `  -  ${Math.round(m.toPin * 3)} ft to pin`;
+    if (m.scoreMsg) text += "  -  " + m.scoreMsg;
+  }
+  S.banner = [text, 2.4, true];
+}
+
+const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+
+// ------------------------------------------------------------ input
+function swingClick() {
+  if (!myTurn()) return;
+  if (S.swing.state === "idle") { play("tick"); checkAimInView(); }
+  else if (S.swing.state === "down") play("whoosh");
+  S.swing.click();
+}
+
+function checkAimInView(force = false) {
+  if (S.cam && (force || Math.abs(angDiff(S.aimYaw, S.viewYaw)) > 0.42)) renderView();
+}
+
+function sendAim() {
+  if (S.socket && S.state && S.state.turn !== null)
+    S.socket.emit("aim", { pid: S.state.turn, yaw: S.aimYaw, club: S.club, dist: S.aimDist });
+}
+
+// ---- dragging the aiming pole around the green
+// The renderer's depth buffer tells us how far away the ground is under any
+// pixel, so a screen point turns straight into a spot on the course.
+function groundAt(sx, sy) {
+  if (!S.cam || sx < 0 || sx >= SW || sy < 0 || sy >= VH) return null;
+  const z = depthAt(sx, sy);
+  if (!(z < 1e8)) return null;
+  const u = ((sx | 0) - SW / 2 + 0.5) / S.cam.f;
+  return [S.cam.x + (S.cam.fx + S.cam.rx * u) * z, S.cam.y + (S.cam.fy + S.cam.ry * u) * z];
+}
+let lastAimSent = 0;
+function placePole(sx, sy) {
+  const g = groundAt(sx, sy);
+  if (!g) return;
+  const [bx, by] = S.state.players[S.state.turn].ball;
+  const dist = Math.hypot(g[0] - bx, g[1] - by);
+  if (dist < 0.4) return;
+  S.aimYaw = Math.atan2(g[0] - bx, g[1] - by);
+  S.aimDist = dist;
+  const now = performance.now();
+  if (now - lastAimSent > 90) { lastAimSent = now; sendAim(); }
+}
+const toLogical = (e) => {
+  const r = canvas.getBoundingClientRect();
+  return [(e.clientX - r.left) / r.width * SW, (e.clientY - r.top) / r.height * SH];
+};
+canvas.addEventListener("pointermove", (e) => {
+  if (S.dragPole) { e.preventDefault(); placePole(...toLogical(e)); }
+  else if (S.dragMap) { e.preventDefault(); aimFromMap(...toLogical(e), true); }
+});
+const endDrag = () => {
+  if (S.dragPole) { S.dragPole = false; sendAim(); }
+  if (S.dragMap) { S.dragMap = false; checkAimInView(); sendAim(); }
+};
+canvas.addEventListener("pointerup", endDrag);
+canvas.addEventListener("pointercancel", endDrag);
+
+function changeClub(d) {
+  if (!myTurn() || S.swing.state !== "idle") return;
+  const wasPutt = isPutter(S.club);
+  const has = !!S.state.players[S.state.turn].devastator;
+  do { S.club = (S.club + d + CLUBS.length) % CLUBS.length; } while (S.club === DEVASTATOR && !has);
+  if (wasPutt !== (isPutter(S.club))) {
+    const p = S.state.players[S.state.turn];
+    S.aimDist = isPutter(S.club) ? ballInfo(p).d : null;
+    renderView();
+  }
+  sendAim(); play("tick");
+}
+
+function nudgeAim(deg) {
+  if (!myTurn() || S.swing.state !== "idle") return;
+  S.aimYaw += deg * Math.PI / 180;
+  checkAimInView(); sendAim();
+}
+
+// Rotate 15 degrees at a time (Links 2001): the view turns with you, so you
+// can face a gap in the trees and then fine-tune the aim.
+function rotateAim(deg) {
+  if (!myTurn() || S.swing.state !== "idle") return;
+  S.aimYaw += deg * Math.PI / 180;
+  renderView(); sendAim(); play("tick");
+}
+function facePin() {
+  if (!myTurn() || S.swing.state !== "idle") return;
+  const p = S.state.players[S.state.turn], { bx, by, d } = ballInfo(p);
+  S.aimYaw = Math.atan2(S.hole.pin[0] - bx, S.hole.pin[1] - by);
+  S.aimDist = isPutter(S.club) ? d : null;
+  renderView(); sendAim(); play("tick");
+}
+
+function nextHole() {
+  const st = S.state;
+  if (!st || busy()) return;
+  if (st.phase === "hole_done") { S.socket.emit("next"); S.showCard = false; }
+  else if (st.phase === "round_done") leaveGame();
+}
+function toLeaderboard() {
+  const code = S.state && S.state.tournament && S.state.tournament.code;
+  leaveGame();
+  if (code) openTour(code);
+}
+function takeMulligan() {
+  const st = S.state;
+  if (!st || busy() || st.phase !== "playing" || st.mulliganFor === null || !S.myPids.has(st.mulliganFor)) return;
+  S.socket.emit("mulligan", { pid: st.mulliganFor });
+}
+
+window.addEventListener("keydown", (e) => {
+  if (S.mode !== "play") return;
+  const tag = document.activeElement && document.activeElement.tagName;
+  if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+  const k = e.key;
+  if (k === "t" || k === "T") { e.preventDefault(); openChat(); return; }
+  if (k === " " || k === "Spacebar") { e.preventDefault(); swingClick(); }
+  else if (k === "ArrowUp" || k === "ArrowDown") { e.preventDefault(); changeClub(k === "ArrowUp" ? -1 : 1); }
+  else if (k === "ArrowLeft" || k === "ArrowRight") { e.preventDefault(); nudgeAim((k === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 0.15 : 0.6)); }
+  else if (k === "m" || k === "M") toggleMap();
+  else if (k === "q" || k === "Q") rotateAim(-15);
+  else if (k === "e" || k === "E") rotateAim(15);
+  else if (k === "f" || k === "F") facePin();
+  else if (k === "u" || k === "U") takeMulligan();
+  else if (k === "Tab") { e.preventDefault(); S.showCard = !S.showCard; }
+  else if (k === "l" || k === "L") { toggleLine(); }
+  else if (k === "g" || k === "G") toggleGrid();
+  else if (k === "v" || k === "V") { if (myTurn()) renderView(); }
+  else if (k === "Enter") nextHole();
+  else if (k === "Escape") { if (S.swing.state === "back" || S.swing.state === "down") S.swing.reset(); else if (S.menuOpen) S.menuOpen = false; else if (S.showCard) S.showCard = false; else S.menuOpen = true; }
+});
+
+canvas.addEventListener("pointerdown", (e) => {
+  unlockAudio();
+  voice.resume();
+  if (document.activeElement === $("cw-input")) closeChat();
+  if (S.mode !== "play") return;
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width * SW, y = (e.clientY - r.top) / r.height * SH;
+  for (const b of [...S.buttons].reverse()) if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) { b.fn(); return; }
+  if (S.menuOpen) { S.menuOpen = false; return; }
+  const st = S.state;
+  if (st && st.phase === "playing" && st.turn !== null && gaugeHit(x, y)) { swingClick(); return; }
+  if (!(myTurn() && S.swing.state === "idle" && S.cam)) return;
+  const mr = mapRect();
+  if (S.showMap && mr && x >= mr.x && x < mr.x + mr.w && y >= mr.y && y < mr.y + mr.h) {
+    aimFromMap(x, y, true);
+    S.dragMap = true;
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* fine */ }
+    play("tick");
+    return;
+  }
+  else if (S.hud.some(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)) return;   // tapped a panel
+  else if (isPutter(S.club) && groundAt(x, y)) {
+    placePole(x, y);
+    S.dragPole = true;
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* fine */ }
+    return;
+  }
+  else S.aimYaw = S.cam.screenToYaw(x, SW);
+  sendAim(); play("tick");
+});
+
+// Click or drag on the top view: aim at that exact spot (Links 2001 style).
+function aimFromMap(x, y, dragging = false) {
+  const o = getOverhead(), mr = mapRect();
+  const wx = (x - mr.x) / o.scale, wy = (o.h - (y - mr.y)) / o.scale;
+  const [bx, by] = S.state.players[S.state.turn].ball;
+  const dist = Math.hypot(wx - bx, wy - by);
+  if (dist < 0.5) return;
+  S.aimYaw = Math.atan2(wx - bx, wy - by);
+  S.aimDist = dist;
+  if (!dragging) checkAimInView();
+  const now = performance.now();
+  if (now - lastAimSent > 90) { lastAimSent = now; sendAim(); }
+}
+
+// ------------------------------------------------------------ main loop
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+
+let voiceUiTimer = 0;
+function update(dt) {
+  if (S.notice) { S.notice[1] -= dt; if (S.notice[1] <= 0) S.notice = null; }
+  if (S.mode === "lobby" && (voiceUiTimer -= dt) <= 0) { voiceUiTimer = 0.2; updateVoiceUi(); }
+  if (S.mode !== "play") return;
+  processMessages();
+  if (S.anim) {
+    S.anim.i += dt * 50 * (!isPutter(S.anim.m.club) ? 1 : 0.8);
+    if (S.anim.i >= S.anim.path.length - 1) finishAnim();
+  }
+  if (S.banner) { S.banner[1] -= dt; if (S.banner[1] <= 0) S.banner = null; }
+  if (S.devBanner && !S.banner) { S.devBanner[1] -= dt; if (S.devBanner[1] <= 0) S.devBanner = null; }
+  if (S.mapTimer > 0) { S.mapTimer -= dt; if (S.mapTimer <= 0) S.showMap = false; }
+  const prev = S.swing.state;
+  S.swing.update(dt);
+  if (S.swing.state === "done" && !S.shotFired && S.state && S.myPids.has(S.state.turn)) {
+    if (prev === "down" && S.swing.acc === Swing.MIN) play("whoosh");
+    fireShot();
+  }
+}
+
+function fireShot() {
+  // send the raw snap-line miss; the server applies difficulty and overswing
+  S.socket.emit("shot", { pid: S.state.turn, club: S.club, yaw: S.aimYaw, power: S.swing.power / 100, accuracy: S.swing.acc });
+  S.waitingShot = true; S.shotFired = true;
+}
+
+// ------------------------------------------------------------ drawing: Broadcast + Links 2001 HUD
+// Everything is drawn in a 640x480 logical space (the canvas is 2x for sharp text).
+const GOLD = "#F2C14E", INK = "#0E1B2C", SUB = "#c9d4e3";
+const PANEL = "rgba(9,18,30,0.86)", PANEL2 = "rgba(14,27,44,0.78)";
+const NUMF = (px, w = 700) => `${w} ${px}px "Space Grotesk", Verdana, sans-serif`;
+
+function text(s, x, y, color = WHITE, font = FONT(10), align = "left") {
+  ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = "top"; ctx.fillText(s, x, y);
+}
+function textW(s, font) { ctx.font = font; return ctx.measureText(s).width; }
+function shadowText(s, x, y, color, font, align = "center") { text(s, x + 1.5, y + 1.5, "#000", font, align); text(s, x, y, color, font, align); }
+function rrect(x, y, w, h, r, fill) {
+  ctx.fillStyle = fill; ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+  ctx.fill();
+}
+function hit(x, y, w, h, fn) { S.buttons.push({ x, y, w, h, fn }); }
+function hud(x, y, w, h) { S.hud.push({ x, y, w, h }); }
+// flat broadcast button; kind: "dark" | "gold" | "green"
+function button(label, x, y, w, h, fn, enabled = true, kind = "dark") {
+  const bg = !enabled ? "rgba(9,18,30,0.5)" : kind === "gold" ? GOLD : kind === "green" ? "#8be08b" : PANEL;
+  rrect(x, y, w, h, 3, bg);
+  text(label, x + w / 2, y + (h - 9) / 2, !enabled ? "#7b8798" : kind === "dark" ? WHITE : INK, FONT(8.5), "center");
+  if (enabled) hit(x, y, w, h, fn);
+  hud(x, y, w, h);
+}
+function roundButton(label, cx, cy, r, fn, enabled, kind = "gold") {
+  ctx.fillStyle = !enabled ? "rgba(255,255,255,0.25)" : kind === "gold" ? GOLD : "rgba(255,255,255,0.92)";
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+  text(label, cx, cy - 6.5, INK, FONT(12), "center");
+  if (enabled) hit(cx - r, cy - r, 2 * r, 2 * r, fn);
+}
+const scoreStr = (d) => d === 0 ? "E" : d > 0 ? `+${d}` : `${d}`;
+const ordinal = (n) => n + (["th", "st", "nd", "rd"][((n % 100) - 20) % 10] || ["th", "st", "nd", "rd"][n % 100] || "th");
+function relScore(st, p) {
+  return p.scores.reduce((a, b) => a + b, 0) - st.pars.slice(0, p.scores.length).reduce((a, b) => a + b, 0);
+}
+
+function draw() {
+  S.buttons = [];
+  S.hud = [];
+  ctx.imageSmoothingEnabled = false;
+  if (S.mode !== "play") {
+    if (S.menuBg) ctx.drawImage(S.menuBg, 0, 0, SW, SH);
+    else { ctx.fillStyle = "#285028"; ctx.fillRect(0, 0, SW, SH); }
+    ctx.fillStyle = "rgba(4,10,20,0.35)"; ctx.fillRect(0, 0, SW, SH);
+    return;
+  }
+  const st = S.state;
+  if (S.view) ctx.drawImage(S.view, 0, 0, SW, VH);
+  else { ctx.fillStyle = "#285028"; ctx.fillRect(0, 0, SW, SH); }
+  if (st && S.hole && S.cam) {
+    drawAimMarker();
+    drawPuttLine();
+    if (S.anim) drawBallFlight();
+  }
+  if (st && S.hole) {
+    drawHoleCard();
+    if (S.showMap) drawMap();
+    if (st.turn !== null && st.phase === "playing") {
+      drawContourLegend();
+      drawInfoStack();
+      drawGauge();
+    }
+  }
+  drawChatAndVoice();
+  drawBottomButtons();
+  if (S.banner) drawBanner(S.banner[0], 150);
+  else if (S.devBanner) drawBanner(S.devBanner[0], 150, "rgba(150,20,10,0.9)");
+  if (st && !busy() && (S.showCard || st.phase === "hole_done" || st.phase === "round_done")) drawScorecard();
+  if (S.menuOpen) drawMenu();
+  // the chat window and typing box are page elements on top of the canvas: step aside for the menu
+  const under = S.menuOpen ? "hidden" : "";
+  if (chatWin.el.style.visibility !== under) { chatWin.el.style.visibility = under; chatLine.style.visibility = under; }
+  if (S.notice) drawBanner(S.notice[0], 300, "rgba(120,10,10,0.85)");
+  if (!st) { rrect(SW / 2 - 90, SH / 2 - 14, 180, 28, 4, PANEL); text("Loading the course...", SW / 2, SH / 2 - 6, WHITE, FONT(11), "center"); }
+}
+
+function drawBanner(s, y, bg = "rgba(9,18,30,0.9)") {
+  const w = Math.min(SW - 20, textW(s, FONT(13)) + 28);
+  rrect(SW / 2 - w / 2, y - 7, w, 28, 3, bg);
+  ctx.fillStyle = GOLD; ctx.fillRect(SW / 2 - w / 2, y + 19, w, 2);
+  text(s, SW / 2, y, WHITE, FONT(13), "center");
+}
+
+// ---- top left: hole tag, current player, the field
+function drawHoleCard() {
+  const st = S.state, h = S.hole, x = 10, y = 10, w = 214;
+  // gold hole badge + navy title block
+  ctx.fillStyle = GOLD; ctx.fillRect(x, y, 34, 40);
+  text("HOLE", x + 17, y + 5, INK, NUMF(6.5), "center");
+  text(String(h.number), x + 17, y + 14, INK, NUMF(19), "center");
+  ctx.fillStyle = "rgba(14,27,44,0.9)"; ctx.fillRect(x + 34, y, w - 34, 40);
+  text(h.name || `Hole ${h.number}`, x + 44, y + 7, WHITE, FONT(11.5));
+  let sub = `Par ${h.par} · ${h.yardage} yds · ${st.courseName}`;
+  while (textW(sub, FONT(8, false)) > w - 52 && sub.length > 10) sub = sub.slice(0, -2);
+  text(sub, x + 44, y + 24, SUB, FONT(8, false));
+  let yy = y + 40;
+  const cur = st.turn !== null ? st.players[st.turn] : null;
+  if (cur) {
+    ctx.fillStyle = "rgba(255,255,255,0.95)"; ctx.fillRect(x, yy, w, 22);
+    ctx.fillStyle = PCOL[cur.id % 8]; ctx.beginPath(); ctx.arc(x + 10, yy + 11, 4.5, 0, 7); ctx.fill();
+    ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.stroke();
+    text(cur.name, x + 19, yy + 5.5, INK, FONT(10));
+    const nw = textW(cur.name, FONT(10));
+    text((DIFF[cur.difficulty] || DIFF.normal).label, x + 23 + nw, yy + 8, "#6b7a90", FONT(7, false));
+    const { d } = ballInfo(cur);
+    const shot = `${ordinal(cur.strokes + 1)} shot · ${d >= 20 ? Math.round(d) + " yds" : Math.round(d * 3) + " ft"}`;
+    text(shot, x + w - 34, yy + 7.5, "#44536a", FONT(7.5, false), "right");
+    const sc = relScore(st, cur);
+    ctx.fillStyle = INK; ctx.fillRect(x + w - 28, yy + 3, 24, 16);
+    text(scoreStr(sc), x + w - 16, yy + 5, sc < 0 ? "#ff8a7a" : WHITE, NUMF(10), "center");
+    yy += 22;
+  }
+  const others = st.players.filter(p => !cur || p.id !== cur.id);
+  if (others.length) {
+    ctx.fillStyle = PANEL2; ctx.fillRect(x, yy, w, others.length * 13 + 6);
+    others.forEach((p, i) => {
+      const ry = yy + 4 + i * 13;
+      text(p.name + (p.connected ? "" : " (away)"), x + 10, ry, p.connected ? SUB : "#7b8798", FONT(8, false));
+      const state = p.holed ? (p.pickedUp ? "picked up" : `in · ${p.strokes}`) :
+        st.phase === "playing" ? `${ordinal(p.strokes + 1)} shot` : "";
+      text(`${scoreStr(relScore(st, p))}${state ? " · " + state : ""}`, x + w - 8, ry, WHITE, FONT(8), "right");
+    });
+    yy += others.length * 13 + 6;
+  }
+  if (cur && cur.devastator) {
+    ctx.fillStyle = "rgba(200,30,20,0.9)"; ctx.fillRect(x, yy, w, 15);
+    text("★ DEVASTATOR UNLOCKED THIS HOLE", x + w / 2, yy + 3.5, WHITE, FONT(7.5), "center");
+    yy += 15;
+  }
+  hud(x, y, w, yy - y);
+  S.cardBottom = yy;
+}
+
+// ---- top right: hole map (click it to aim)
+function getOverhead() {
+  const key = S.bigMap ? "big" : "small";
+  if (!S.overhead || S.overhead.key !== key) {
+    S.overhead = S.bigMap ? renderOverhead(S.hole, 200, 264) : renderOverhead(S.hole, 72, 156);
+    S.overhead.key = key;
+  }
+  return S.overhead;
+}
+function mapRect() {
+  if (!S.hole) return null;
+  const o = getOverhead();
+  return { x: SW - o.canvas.width - 16, y: 26, w: o.canvas.width, h: o.canvas.height };
+}
+function drawMap() {
+  const o = getOverhead(), r = mapRect();
+  const pw = Math.max(r.w + 12, 86);
+  ctx.fillStyle = "rgba(14,27,44,0.9)"; ctx.fillRect(r.x + r.w + 6 - pw, 10, pw, r.h + 22);
+  text("HOLE MAP", r.x + r.w + 6 - pw + 6, 14, GOLD, FONT(6.5));
+  hud(r.x + r.w + 6 - pw, 10, pw, r.h + 22);
+  // enlarge / shrink
+  const bxp = r.x + r.w - 12, byp = 11;
+  rrect(bxp, byp, 16, 12, 2, "rgba(255,255,255,0.14)");
+  text(S.bigMap ? "\u2013" : "\u2922", bxp + 8, byp + 1.5, WHITE, FONT(8), "center");
+  hit(bxp - 2, byp - 1, 20, 14, toggleBigMap);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(o.canvas, r.x, r.y);
+  ctx.imageSmoothingEnabled = false;
+  const P = (x, y) => { const [a, b] = o.toPx(x, y); return [a + r.x, b + r.y]; };
+  const st = S.state;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();   // keep lines and markers on the map
+  const [fx, fy] = P(...S.hole.pin);
+  ctx.fillStyle = WHITE; ctx.fillRect(fx, fy - 8, 1, 8);
+  ctx.fillStyle = GOLD; ctx.fillRect(fx + 1, fy - 8, 4, 3);
+  if (st.turn !== null && !S.anim) {
+    const [bx, by] = st.players[st.turn].ball;
+    const mine = S.myPids.has(st.turn);
+    const club = mine ? S.club : (S.remoteClub ?? S.club);
+    const picked = mine ? S.aimDist : S.remoteAimDist;
+    const d2 = Math.hypot(S.hole.pin[0] - bx, S.hole.pin[1] - by);
+    const reach = picked ?? (isPutter(club) ? d2 : Math.min(d2, CLUBS[club][1]));
+    const yaw = mine ? S.aimYaw : (S.remoteAim ?? S.aimYaw);
+    const [mx, my] = P(bx + Math.sin(yaw) * reach, by + Math.cos(yaw) * reach);
+    ctx.strokeStyle = GOLD; ctx.lineWidth = 1; ctx.setLineDash([3, 2]);
+    ctx.beginPath(); ctx.moveTo(...P(bx, by)); ctx.lineTo(mx, my); ctx.stroke();
+    ctx.setLineDash([]);
+    // the aiming marker: a tiny striped pole where you're aimed
+    const ph = S.bigMap ? 14 : 10;
+    ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.beginPath(); ctx.ellipse(mx, my, 3, 1.4, 0, 0, 7); ctx.fill();
+    for (let k = 0; k < 5; k++) { ctx.fillStyle = k % 2 ? "#ffffff" : "#e02828"; ctx.fillRect(mx - 1, my - ph + ph * k / 5, 2, ph / 5 + 0.3); }
+  }
+  for (const q of st.players) {
+    if (q.holed) continue;
+    const [x, y] = P(...q.ball);
+    ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(x, y, 2.8, 0, 7); ctx.fill();
+    ctx.fillStyle = PCOL[q.id % 8]; ctx.beginPath(); ctx.arc(x, y, 1.9, 0, 7); ctx.fill();
+  }
+  if (S.anim) {
+    const path = S.anim.path, n = Math.min(Math.floor(S.anim.i), path.length - 1);
+    ctx.strokeStyle = S.anim.m.club === DEVASTATOR ? "#ff6a00" : PCOL[S.anim.pid % 8]; ctx.beginPath();
+    for (let k = 0; k <= n; k += 3) { const [x, y] = P(path[k][0], path[k][1]); k === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ---- bottom left: elevation profile, wind, lie (Links 2001 style)
+function windWords(st, aim) {
+  if (!st.windMph) return "Calm";
+  const a = Math.atan2(st.wind[0], st.wind[1]) - aim;
+  const along = Math.cos(a), cross = Math.sin(a), parts = [];
+  if (Math.abs(cross) > 0.38) parts.push(cross > 0 ? "Left to right" : "Right to left");
+  if (along > 0.38) parts.push("helping");
+  else if (along < -0.38) parts.push("into you");
+  const s = parts.join(", ");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function drawInfoStack() {
+  const st = S.state, p = st.players[st.turn], h = S.hole;
+  const mine = S.myPids.has(st.turn);
+  const club = mine ? S.club : (S.remoteClub ?? S.club);
+  const aim = mine ? S.aimYaw : (S.remoteAim ?? S.aimYaw);
+  const { bx, by, d, lie, dh } = ballInfo(p);
+  const putting = isPutter(club);
+  const x = 10, w = 152;
+  const yLie = SH - 10 - 26, yWind = yLie - 5 - 26, yProf = yWind - 5 - 50;
+
+  // elevation profile: side view from the ball to the flag
+  ctx.fillStyle = PANEL; ctx.fillRect(x, yProf, w, 50);
+  ctx.fillStyle = GOLD; ctx.fillRect(x, yProf, 2.5, 50);
+  hud(x, yProf, w, 50);
+  const [px, py] = h.pin, N = 24, hs = [];
+  for (let i = 0; i <= N; i++) hs.push(h.heightAt(bx + (px - bx) * i / N, by + (py - by) * i / N));
+  const h0 = hs[0], span = Math.max(0.6, ...hs.map(v => Math.abs(v - h0)));
+  const gx = x + 9, gy = yProf + 8, gw = 64, gh = 34, base = gy + gh * 0.62;
+  const Y = (v) => base - (v - h0) / span * gh * 0.55;
+  ctx.fillStyle = "#4f9a3e"; ctx.beginPath(); ctx.moveTo(gx, gy + gh);
+  hs.forEach((v, i) => ctx.lineTo(gx + gw * i / N, Y(v)));
+  ctx.lineTo(gx + gw, gy + gh); ctx.fill();
+  ctx.strokeStyle = "#9be07a"; ctx.lineWidth = 1; ctx.beginPath();
+  hs.forEach((v, i) => i ? ctx.lineTo(gx + gw * i / N, Y(v)) : ctx.moveTo(gx, Y(v)));
+  ctx.stroke();
+  ctx.fillStyle = WHITE; ctx.beginPath(); ctx.arc(gx + 2, Y(hs[0]) - 2, 2.2, 0, 7); ctx.fill();
+  const fyB = Y(hs[N]);
+  ctx.fillStyle = WHITE; ctx.fillRect(gx + gw - 3, fyB - 16, 1, 16);
+  ctx.fillStyle = GOLD; ctx.fillRect(gx + gw - 2, fyB - 16, 6, 4);
+  const fmtRise = (yd) => {
+    const big = Math.abs(yd) >= 1, v = Math.round(yd * (big ? 3 : 36)), unit = big ? " ft" : '"';
+    return v === 0 ? `0${unit}` : `${v > 0 ? "+" : "\u2212"}${Math.abs(v)}${unit}`;
+  };
+  if (putting) {
+    // split the putt into thirds, each with its own rise or fall (like Links)
+    for (const k of [N / 3, 2 * N / 3]) {
+      const i = Math.round(k), sx = gx + gw * i / N;
+      ctx.fillStyle = "rgba(255,255,255,0.7)"; ctx.fillRect(sx, Y(hs[i]) - 3, 1, 6);
+      text(fmtRise(hs[i] - h0), sx, gy - 6, SUB, FONT(6.5, false), "center");
+    }
+  }
+  const tx = gx + gw + 10;
+  text(fmtRise(dh), tx, yProf + 6, GOLD, NUMF(13));
+  text(d >= 20 ? `${Math.round(d)} yds` : `${Math.round(d * 3)} ft`, tx, yProf + 21, WHITE, NUMF(11));
+  if (!putting && d >= 20 && Math.abs(dh) > 0.5) text(`plays ${Math.round(d + dh)}`, tx, yProf + 36, SUB, FONT(7, false));
+
+  // wind
+  rrect(x, yWind, w, 26, 13, PANEL);
+  hud(x, yWind, w, 26);
+  const wx = x + 13, wy = yWind + 13;
+  ctx.fillStyle = "#24572a"; ctx.beginPath(); ctx.arc(wx, wy, 10, 0, 7); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.lineWidth = 1; ctx.stroke();
+  if (st.windMph) {
+    const a = Math.atan2(st.wind[0], st.wind[1]) - aim;
+    const ex = wx + Math.sin(a) * 7.5, ey = wy - Math.cos(a) * 7.5, sx = wx - Math.sin(a) * 7.5, sy = wy + Math.cos(a) * 7.5;
+    ctx.strokeStyle = GOLD; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
+    ctx.fillStyle = GOLD; ctx.beginPath(); ctx.moveTo(ex, ey);
+    ctx.lineTo(ex + Math.sin(a + 2.5) * 5, ey - Math.cos(a + 2.5) * 5);
+    ctx.lineTo(ex + Math.sin(a - 2.5) * 5, ey - Math.cos(a - 2.5) * 5); ctx.fill();
+  }
+  text(st.windMph ? `${st.windMph} mph` : "No wind", x + 28, yWind + 4, WHITE, FONT(9.5));
+  text(windWords(st, aim), x + 28, yWind + 15, SUB, FONT(7, false));
+
+  // lie
+  rrect(x, yLie, w, 26, 13, PANEL);
+  hud(x, yLie, w, 26);
+  const lx = x + 13, ly = yLie + 13;
+  const lc = lie !== null ? BASE_COLORS[lie] : BASE_COLORS[0];
+  ctx.fillStyle = `rgb(${lc[0]},${lc[1]},${lc[2]})`; ctx.beginPath(); ctx.arc(lx, ly, 10, 0, 7); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = WHITE; ctx.beginPath(); ctx.arc(lx, ly - 1, 4.5, 0, 7); ctx.fill();
+  let effect;
+  const gs = GREEN_SPEEDS[cleanSettings(st.settings).greens];
+  if (putting) effect = `${lie === GREEN ? "" : "Off the green \u00B7 "}${gs.label} greens, stimp ${gs.stimp}`;
+  else {
+    const name = CLUBS[club][0];
+    let m = (SURFACE[lie] || SURFACE[0])[3];
+    if (lie === SAND && (name === "S Wedge" || name === "L Wedge")) m = 0.85;
+    effect = m >= 0.999 ? "Clean lie, full distance" : `About ${Math.round((1 - m) * 100)}% less distance`;
+  }
+  text(lie !== null ? TERRAIN_NAMES[lie] : "-", x + 28, yLie + 4, WHITE, FONT(9.5));
+  text(effect, x + 28, yLie + 15, SUB, FONT(7, false));
+
+  if (lineAllowed()) button(S.showLine ? "Hide putting line (L)" : "Show putting line (L)", x, yProf - 24, w, 18, toggleLine, true, S.showLine ? "dark" : "gold");
+}
+
+// ---- contour scale (all difficulties, while putting)
+function toggleGrid() {
+  S.showGrid = !S.showGrid;
+  localStorage.setItem("fw386-grid", S.showGrid ? "1" : "0");
+  if (S.view && S.state && S.state.turn !== null && isPutter(S.club)) renderView();
+}
+function drawContourLegend() {
+  const st = S.state;
+  const mine = S.myPids.has(st.turn), club = mine ? S.club : (S.remoteClub ?? S.club);
+  if (!S.showGrid || !isPutter(club) || !S.hole) return;
+  const x = 16, w = 9;
+  const y = Math.max(140, (S.cardBottom || 100) + 34);
+  const h = Math.max(60, Math.min(118, SH - 10 - 26 - 5 - 26 - 5 - 50 - 30 - 46 - y));
+  const top = CONTOUR_STOPS[CONTOUR_STOPS.length - 1][0], bot = CONTOUR_STOPS[0][0];
+  ctx.fillStyle = "rgba(9,18,30,0.7)"; ctx.fillRect(x - 6, y - 20, 62, h + 44);
+  hud(x - 6, y - 20, 62, h + 44);
+  text("HEIGHT", x - 1, y - 15, GOLD, FONT(6.5));
+  for (let i = 0; i < h; i++) {
+    const c = contourColor(top - (top - bot) * i / h);
+    ctx.fillStyle = `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
+    ctx.fillRect(x, y + i, w, 1);
+  }
+  for (const [v] of CONTOUR_STOPS) {
+    const yy = y + (top - v) / (top - bot) * h;
+    text(v === 0 ? "0 Pin" : `${v > 0 ? "+" : ""}${v}"`, x + w + 5, yy - 4, WHITE, FONT(7, v === 0));
+  }
+  const p = st.players[st.turn];
+  const ballIn = (S.hole.heightAt(...p.ball) - S.hole.heightAt(...S.hole.pin)) * 36;
+  const by = y + (top - Math.max(bot, Math.min(top, ballIn))) / (top - bot) * h;
+  ctx.fillStyle = WHITE; ctx.beginPath(); ctx.moveTo(x - 5, by - 4); ctx.lineTo(x, by); ctx.lineTo(x - 5, by + 4); ctx.fill();
+  text(`Ball ${ballIn >= 0 ? "+" : ""}${Math.round(ballIn)}"`, x - 2, y + h + 5, WHITE, FONT(7.5));
+}
+
+// ---- bottom right: Links-style ring swing gauge
+const GAUGE = { cx: 556, cy: 380, R: 72, r: 49, t: 11 };
+const gA = (pct) => (90 + pct * 2.4) * Math.PI / 180;   // 0% at the bottom, clockwise, 100% at ~2 o'clock
+
+function drawGauge() {
+  const st = S.state, { cx, cy, R, r, t } = GAUGE, sw = S.swing;
+  const mine = S.myPids.has(st.turn);
+  const club = mine ? S.club : (S.remoteClub ?? S.club);
+  ctx.fillStyle = PANEL; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 1.5; ctx.stroke();
+  hud(cx - R, cy - R, 2 * R, 2 * R);
+  const arc = (a, b, col, width = t) => { ctx.strokeStyle = col; ctx.lineWidth = width; ctx.beginPath(); ctx.arc(cx, cy, r, gA(a), gA(b)); ctx.stroke(); };
+  arc(Swing.MIN, Swing.MAX, "rgba(255,255,255,0.15)");
+  arc(0, 100, "#2e6b3a");
+  arc(100, Swing.MAX, "#e8564b");
+  arc(Swing.MIN, 0, GOLD);
+  if (sw.state === "back") { arc(0, Math.min(sw.pos, 100), "#8be08b"); if (sw.pos > 100) arc(100, sw.pos, "#ff8a7a"); }
+  else if (sw.power !== null) arc(0, Math.min(sw.power, 100), "#8be08b");
+  // tick marks every 10%
+  ctx.strokeStyle = "rgba(9,18,30,0.75)"; ctx.lineWidth = 1;
+  for (let pc = 10; pc < 100; pc += 10) {
+    const a = gA(pc); ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * (r - t / 2), cy + Math.sin(a) * (r - t / 2));
+    ctx.lineTo(cx + Math.cos(a) * (r + t / 2), cy + Math.sin(a) * (r + t / 2)); ctx.stroke();
+  }
+  const tick = (pc, col, width, inner, outer) => {
+    const a = gA(pc); ctx.strokeStyle = col; ctx.lineWidth = width; ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * (r - inner), cy + Math.sin(a) * (r - inner));
+    ctx.lineTo(cx + Math.cos(a) * (r + outer), cy + Math.sin(a) * (r + outer)); ctx.stroke();
+  };
+  tick(0, WHITE, 3, 9, 10);        // snap line
+  tick(100, WHITE, 2, 8, 9);       // full power
+  if (sw.power !== null) tick(sw.power, "#ff3b30", 3, 9, 10);
+  if (sw.acc !== null) tick(sw.acc, "#fff000", 3, 9, 10);
+  if (sw.state === "back" || sw.state === "down") tick(sw.pos, WHITE, 2, 13, 13);
+  // centre: club, ball, numbers
+  const dev = club === DEVASTATOR;
+  text(dev ? "DEVASTATOR" : isPutter(club) ? "PUTTER" : CLUBS[club][0].toUpperCase(), cx, cy - 25, dev ? "#ff6a4a" : WHITE, NUMF(dev ? 9 : 11), "center");
+  ctx.fillStyle = WHITE; ctx.beginPath(); ctx.arc(cx - 9, cy + 6, 11, 0, 7); ctx.fill();
+  ctx.fillStyle = "#d5dbe3";
+  for (const [dx, dy] of [[-4, -3], [1, -5], [4, 1], [-2, 3], [3, 6]]) { ctx.beginPath(); ctx.arc(cx - 9 + dx, cy + 6 + dy, 1.2, 0, 7); ctx.fill(); }
+  const shown = sw.state === "back" ? sw.pos : sw.power;
+  text(shown !== null ? `${Math.round(shown)}%` : "", cx + 19, cy - 1, shown > 100 ? "#ff8a7a" : GOLD, NUMF(11), "center");
+  text(isPutter(club) ? `${CLUBS[club][0].split(" ")[0]} \u00B7 ${Math.round(putterReach(club, S.hole) * 3)} ft` : `${CLUBS[club][1]} yds`, cx + 19, cy + 12, SUB, FONT(6.5, false), "center");
+  if (sw.acc !== null) {
+    const win = (DIFF[st.players[st.turn].difficulty] || DIFF.normal).window;
+    const word = Math.abs(sw.acc) <= win ? "PERFECT" : sw.acc > 0 ? "HOOK" : "SLICE";
+    text(word, cx, cy + 22, "#fff000", FONT(7.5), "center");
+  }
+  // club buttons on the rim
+  const canClub = mine && myTurn() && sw.state === "idle";
+  roundButton("−", cx + 34, cy - R + 4, 10, () => changeClub(1), canClub, "white");
+  roundButton("+", cx + 60, cy - R + 22, 10, () => changeClub(-1), canClub, "gold");
+  roundButton("\u21BA", cx - 60, cy - R + 22, 10, () => rotateAim(-15), canClub, "white");
+  roundButton("\u21BB", cx - 34, cy - R + 4, 10, () => rotateAim(15), canClub, "white");
+  // status under the gauge
+  let label;
+  if (myTurn() || (mine && sw.state !== "idle" && sw.state !== "done"))
+    label = { idle: isPutter(club) ? "Drag the pole to read the slope" : "Space or tap the gauge to swing", back: "Tap to set power", down: "Tap at the snap line", done: "" }[sw.state];
+  else if (mine) label = "...";
+  else label = `${st.players[st.turn].name} is swinging`;
+  if (label) {
+    const lw = textW(label, FONT(7.5)) + 14;
+    rrect(cx - lw / 2, cy + R + 3, lw, 14, 3, PANEL);
+    text(label, cx, cy + R + 6, WHITE, FONT(7.5), "center");
+  }
+}
+
+function gaugeHit(x, y) { return Math.hypot(x - GAUGE.cx, y - GAUGE.cy) <= GAUGE.R; }
+
+// ---- bottom centre: chat, voice, scorecard, menu
+function drawBottomButtons() {
+  if (!S.state) return;
+  const unread = S.chatStyle === "window" ? chatWin.unread : 0;
+  const labels = [[unread ? `Chat (${unread})` : "Chat", openChat, unread || S.chatTyping ? "gold" : "dark"],
+    [voice.on ? (voice.muted ? "Unmute" : "Mute") : "Voice", voice.on ? toggleMute : toggleVoice, voice.on && !voice.muted ? "green" : "dark"],
+    ["Scorecard", () => { S.showCard = !S.showCard; }, "dark"],
+    ["Menu", () => { S.menuOpen = !S.menuOpen; }, "dark"]];
+  const st = S.state;
+  if (st.phase === "playing" && st.mulliganFor !== null && st.mulliganFor !== undefined && S.myPids.has(st.mulliganFor) && !busy()) {
+    const q = st.players[st.mulliganFor];
+    const left = mulligansLeft(st.settings, q.mullHole, q.mulligans);
+    labels.unshift([left === Infinity ? "Mulligan" : `Mulligan (${left})`, takeMulligan, "gold"]);
+  }
+  const bw = labels.length > 4 ? 50 : 52, gap = 5, total = labels.length * bw + (labels.length - 1) * gap;
+  let x = 318 - total / 2;
+  for (const [l, fn, kind] of labels) { button(l, x, SH - 30, bw, 20, fn, true, kind); x += bw + gap; }
+}
+
+function drawChatAndVoice() {
+  const x0 = 172, yBase = SH - 52;
+  // who's on voice; green when talking
+  const st = voice.status();
+  const people = [];
+  if (voice.on) people.push({ name: "You", talking: st.talking, muted: voice.muted });
+  for (const o of st.others) people.push(o);
+  let x = x0;
+  for (const p of people) {
+    const w = textW(p.name, FONT(7.5)) + 20;
+    rrect(x, yBase, w, 15, 7, PANEL);
+    ctx.fillStyle = p.muted ? "#7b8798" : p.talking ? "#3cff5a" : "#e0e0e0";
+    ctx.beginPath(); ctx.arc(x + 8, yBase + 7.5, 3.5, 0, 7); ctx.fill();
+    if (p.muted) { ctx.strokeStyle = "#ff5050"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x + 4, yBase + 11.5); ctx.lineTo(x + 12, yBase + 3.5); ctx.stroke(); }
+    text(p.name, x + 14, yBase + 3.5, p.talking ? "#3cff5a" : WHITE, FONT(7.5));
+    x += w + 3;
+  }
+  // recent chat lines (fade after 10 s; while typing, the last six stay up above the box)
+  const now = performance.now();
+  const typing = S.chatStyle === "fade" && S.chatTyping;
+  const lines = chatWin.showingLog ? [] : typing ? S.chat.slice(-6) : S.chat.slice(-4).filter(m => now - m.recv < 10000);
+  const firstY = typing ? chatLineTop() - 16 : yBase - 18;
+  lines.reverse().forEach((m, i) => {
+    const alpha = typing ? 1 : Math.max(0, Math.min(1, (10 - (now - m.recv) / 1000) / 2));
+    const ly = firstY - i * 15;
+    const fw = textW(m.from + ":", FONT(8));
+    let msg = m.text;
+    while (textW(msg, FONT(8, false)) > 280 - fw && msg.length > 4) msg = msg.slice(0, -2);
+    if (msg !== m.text) msg += "…";
+    ctx.globalAlpha = alpha;
+    rrect(x0, ly - 2, Math.min(300, fw + textW(msg, FONT(8, false)) + 14), 13, 3, "rgba(9,18,30,0.75)");
+    text(m.from + ":", x0 + 5, ly, PCOL[(m.color || 0) % 8], FONT(8));
+    text(msg, x0 + 9 + fw, ly, WHITE, FONT(8, false));
+    ctx.globalAlpha = 1;
+  });
+}
+
+// ---- menu popup
+function drawMenu() {
+  const w = 220, h = 318, x = (SW - w) / 2, y = 56;
+  rrect(x, y, w, h, 4, "rgba(9,18,30,0.95)");
+  ctx.fillStyle = GOLD; ctx.fillRect(x, y, w, 3);
+  text("MENU", x + 12, y + 12, GOLD, FONT(8));
+  hud(x, y, w, h);
+  const canAim = myTurn() && S.swing.state === "idle";
+  const rows = [
+    ["Rotate left 15\u00B0  (Q)", () => rotateAim(-15), canAim],
+    ["Rotate right 15\u00B0  (E)", () => rotateAim(15), canAim],
+    ["Face the pin  (F)", facePin, canAim],
+    [`Hole map: ${S.showMap ? "on" : "off"}  (M)`, toggleMap],
+    [`Large hole map: ${S.bigMap ? "on" : "off"}`, toggleBigMap],
+    [`Contour grid: ${S.showGrid ? "on" : "off"}  (G)`, toggleGrid],
+    [`Graphics: ${GFX === "classic" ? "classic 386" : "enhanced"}`, toggleGraphics],
+    [`Chat: ${S.chatStyle === "fade" ? "fading lines" : "text box window"}`, () => setChatStyle(S.chatStyle === "fade" ? "window" : "fade")],
+    ["Leave the game", () => { S.menuOpen = false; leaveGame(); }],
+    ["Close", () => { S.menuOpen = false; }],
+  ];
+  rows.forEach(([l, fn, ok], i) => button(l, x + 12, y + 30 + i * 28, w - 24, 22, fn, ok !== false, i === rows.length - 1 ? "gold" : "dark"));
+}
+function toggleGraphics() {
+  GFX = GFX === "classic" ? "enhanced" : "classic";
+  localStorage.setItem("fw386-gfx", GFX);
+  useGraphics(GFX);
+  S.menuBg = null;
+  if (S.view && S.state && S.state.turn !== null) renderView();
+}
+function toggleBigMap() {
+  S.bigMap = !S.bigMap;
+  if (S.bigMap) S.showMap = true;
+  localStorage.setItem("fw386-bigmap", S.bigMap ? "1" : "0");
+}
+function toggleMap() {
+  S.showMap = !S.showMap;
+  localStorage.setItem("fw386-map", S.showMap ? "1" : "0");
+}
+
+// ---- Wuss-mode putting line
+function lineAllowed() {
+  const st = S.state;
+  if (!st || st.turn === null || !S.myPids.has(st.turn) || !isPutter(S.club)) return false;
+  return st.players[st.turn].difficulty === "wuss";
+}
+function toggleLine() {
+  if (!lineAllowed()) return;
+  S.showLine = !S.showLine;
+  localStorage.setItem("fw386-line", S.showLine ? "1" : "0");
+  play("tick");
+}
+function currentPuttLine() {
+  const st = S.state, p = st.players[st.turn];
+  const key = JSON.stringify([st.hole, p.ball, S.hole.pin, S.club]);
+  if (S.puttLineKey !== key) { S.puttLine = findPuttLine(S.hole, p.ball, S.hole.pin, S.club); S.puttLineKey = key; }
+  return S.puttLine;
+}
+function drawPuttLine() {
+  if (!S.showLine || !lineAllowed() || S.anim || !S.cam) return;
+  const line = currentPuttLine();
+  if (!line) return;
+  ctx.fillStyle = line.holed ? "#7fe0ff" : "#ffd23f";
+  line.path.forEach(([x, y, z], k) => {
+    if (k % 2) return;
+    const pr = S.cam.project(x, y, z + 0.02, SW);
+    if (!pr || pr[0] < 0 || pr[0] >= SW || pr[1] < 0 || pr[1] >= VH) return;
+    if (depthAt(pr[0], pr[1]) < pr[2] - 0.5) return;
+    ctx.beginPath(); ctx.arc(pr[0], pr[1], Math.max(1.2, 0.035 / pr[2] * S.cam.f), 0, 7); ctx.fill();
+  });
+  const [bx, by] = S.state.players[S.state.turn].ball;
+  const tx = bx + Math.sin(line.yaw) * line.dist, ty = by + Math.cos(line.yaw) * line.dist;
+  const ar = S.cam.project(tx, ty, S.hole.heightAt(tx, ty) + 0.02, SW);
+  if (ar) { ctx.strokeStyle = "#7fe0ff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(ar[0], ar[1], 9, 4, 0, 0, 7); ctx.stroke(); }
+  const brk = Math.abs(line.breakDeg) < 0.3 ? "straight at the hole" :
+    `${Math.abs(line.breakDeg).toFixed(1)}° ${line.breakDeg > 0 ? "right" : "left"} (blue ring)`;
+  const tooShort = !line.holed && S.club !== PUTTER && line.dist > CLUBS[S.club][1] * 1.05;
+  const msg = line.holed ? `Putting line: aim ${brk}, ${Math.round(line.power * 100)}% power` :
+    tooShort ? "Too far for this putter - switch up with +" :
+    `No sure line from here - closest: ${Math.round(line.power * 100)}% power`;
+  const w = textW(msg, FONT(9.5)) + 18;
+  rrect(SW / 2 - w / 2, 118, w, 20, 3, "rgba(9,40,70,0.88)");
+  text(msg, SW / 2, 123, "#bff0ff", FONT(9.5), "center");
+}
+
+// ---- aim marker (gold crosshair; striped pole when putting)
+function drawAimMarker() {
+  const st = S.state;
+  if (st.turn === null || S.anim) return;
+  const p = st.players[st.turn], [bx, by] = p.ball;
+  const mine = S.myPids.has(st.turn);
+  const yaw = mine ? S.aimYaw : (S.remoteAim ?? S.aimYaw);
+  const club = mine ? S.club : (S.remoteClub ?? S.club);
+  const d = Math.hypot(S.hole.pin[0] - bx, S.hole.pin[1] - by);
+  const poleDist = mine ? S.aimDist : S.remoteAimDist;   // the spot picked on the map or green, if any
+  const reach = !isPutter(club) ? Math.max(3, poleDist ?? Math.min(d, CLUBS[club][1])) : Math.max(0.5, poleDist ?? d);
+  let tx = bx + Math.sin(yaw) * reach, ty = by + Math.cos(yaw) * reach;
+  tx = Math.min(Math.max(tx, 0), S.hole.W - 1); ty = Math.min(Math.max(ty, 0), S.hole.L - 1);
+  const pr = S.cam.project(tx, ty, S.hole.heightAt(tx, ty), SW);
+  if (!pr) return;
+  const x = pr[0], y = Math.min(pr[1], VH - 4);
+  if (isPutter(club)) {
+    const ball = S.cam.project(bx, by, S.hole.heightAt(bx, by) + 0.02, SW);
+    if (ball) {
+      ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(Math.max(-SW, Math.min(2 * SW, ball[0])), Math.min(ball[1], VH + 200)); ctx.lineTo(x, y); ctx.stroke();
+    }
+    drawSlopeArrow(tx, ty);
+    const top = S.cam.project(tx, ty, S.hole.heightAt(tx, ty) + 1.3, SW);
+    const ph = top ? Math.max(14, y - top[1]) : 30, pw = Math.max(2, Math.min(5, ph / 14));
+    for (let k = 0; k < 8; k++) {
+      ctx.fillStyle = k % 2 ? "#ffffff" : "#e02828";
+      ctx.fillRect(x - pw / 2, y - ph + ph * k / 8, pw, ph / 8 + 0.5);
+    }
+    // distance from the ball to the pole
+    const pd = Math.hypot(tx - bx, ty - by) * 3;
+    const lbl = `${Math.round(pd)} ft`;
+    const lw = textW(lbl, FONT(8)) + 10;
+    rrect(x - lw / 2, y - ph - 16, lw, 13, 3, "rgba(9,18,30,0.8)");
+    text(lbl, x, y - ph - 14, WHITE, FONT(8), "center");
+    return;
+  }
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x, y - 13); ctx.lineTo(x, y - 8); ctx.moveTo(x, y + 8); ctx.lineTo(x, y + 13);
+  ctx.moveTo(x - 13, y); ctx.lineTo(x - 8, y); ctx.moveTo(x + 8, y); ctx.lineTo(x + 13, y);
+  ctx.stroke();
+}
+
+// Arrow on the ground at the pole's foot, pointing downhill (Links 2001).
+// It grows with the slope and is labelled with the slope in percent.
+function drawSlopeArrow(x, y) {
+  const h = S.hole;
+  const [gx, gy] = h.gradientAt(x, y);
+  const slope = Math.hypot(gx, gy);
+  const at = (wx, wy) => S.cam.project(wx, wy, h.heightAt(wx, wy) + 0.02, SW);
+  const base = at(x, y);
+  if (!base) return;
+  if (slope < 0.003) {
+    ctx.strokeStyle = "#fff000"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.ellipse(base[0], base[1], 7, 3, 0, 0, 7); ctx.stroke();
+    text("flat", base[0] + 10, base[1] - 4, "#fff000", FONT(7.5));
+    return;
+  }
+  const dx = -gx / slope, dy = -gy / slope;           // downhill
+  const L = 0.4 + Math.min(1.8, slope * 70);           // yards on the ground
+  const tail = at(x - dx * L * 0.25, y - dy * L * 0.25), tip = at(x + dx * L, y + dy * L);
+  if (!tail || !tip) return;
+  const ang = Math.atan2(tip[1] - tail[1], tip[0] - tail[0]);
+  const head = 7;
+  for (const [col, wdt] of [["rgba(0,0,0,0.6)", 4.5], ["#fff000", 2.5]]) {
+    ctx.strokeStyle = col; ctx.lineWidth = wdt; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(tail[0], tail[1]); ctx.lineTo(tip[0], tip[1]);
+    ctx.moveTo(tip[0], tip[1]); ctx.lineTo(tip[0] - Math.cos(ang - 0.5) * head, tip[1] - Math.sin(ang - 0.5) * head);
+    ctx.moveTo(tip[0], tip[1]); ctx.lineTo(tip[0] - Math.cos(ang + 0.5) * head, tip[1] - Math.sin(ang + 0.5) * head);
+    ctx.stroke();
+  }
+  ctx.lineCap = "butt";
+  const lbl = `${(slope * 100).toFixed(1)}%`;
+  const lx = tip[0] + Math.cos(ang) * 6 + (Math.cos(ang) >= 0 ? 2 : -textW(lbl, FONT(7.5)) - 2);
+  text(lbl, lx, tip[1] - 5, "#fff000", FONT(7.5));
+}
+
+function drawBallFlight() {
+  const a = S.anim, path = a.path, i = Math.floor(a.i);
+  const dev = a.m.club === DEVASTATOR;
+  ctx.strokeStyle = dev ? "#ff6a00" : PCOL[a.pid % 8]; ctx.lineWidth = dev ? 2 : 1;
+  let prev = null;
+  ctx.beginPath();
+  for (let k = 0; k <= Math.min(i, path.length - 1); k++) {
+    const pr = S.cam.project(path[k][0], path[k][1], path[k][2], SW);
+    if (!pr) { prev = null; continue; }
+    if (prev && k % 2 === 0) { ctx.moveTo(prev[0], prev[1]); ctx.lineTo(pr[0], pr[1]); }
+    prev = pr;
+  }
+  ctx.stroke();
+  if (i < path.length) {
+    const [x, y, z] = path[i];
+    const g = S.hole.inside(x, y) ? S.hole.heightAt(x, y) : z;
+    const sh = S.cam.project(x, y, g, SW), pr = S.cam.project(x, y, z, SW);
+    if (sh && z - g > 0.3) { ctx.fillStyle = "#142814"; ctx.beginPath(); ctx.arc(sh[0], sh[1], 1.6, 0, 7); ctx.fill(); }
+    if (pr) drawWhiteBall(ctx, pr[0], pr[1], Math.max(1.6, 0.05 / pr[2] * S.cam.f));
+  }
+}
+
+// ---- scorecard (navy + gold), with the next-hole button under it
+function drawScorecard() {
+  const st = S.state, n = st.pars.length, players = st.players;
+  const blocks = Math.ceil(n / 9), cols = Math.min(n, 9), cw = 30, rh = 18;
+  const w = 104 + cols * cw + 46, h = 34 + blocks * (rh * (players.length + 2) + 8) + 22;
+  const bx = (SW - w) / 2, byy = Math.max(70, (SH - h) / 2 - 30);
+  rrect(bx, byy, w, h, 4, "rgba(9,18,30,0.95)");
+  ctx.fillStyle = GOLD; ctx.fillRect(bx, byy, w, 3);
+  text(`SCORECARD · ${st.courseName.toUpperCase()}`, bx + 12, byy + 11, GOLD, FONT(8));
+  if (st.tournament) text(`OFFICIAL · ${st.tournament.name.toUpperCase()}`, bx + w - 12, byy + 11, WHITE, FONT(7), "right");
+  else if (st.settings && st.settings.mulligans !== "off")
+    text(`Mulligans: ${players.map(p => `${p.name} ${p.mulligans || 0}`).join(", ")}`, bx + w - 12, byy + 11, SUB, FONT(7, false), "right");
+  hud(bx, byy, w, h);
+  let y = byy + 28;
+  for (let b = 0; b < blocks; b++) {
+    const holes = [];
+    for (let i = b * 9; i < Math.min(n, b * 9 + 9); i++) holes.push(i);
+    const x0 = bx + 12;
+    text("Hole", x0, y + 4, SUB, FONT(8, false)); text("Par", x0, y + rh + 4, SUB, FONT(8, false));
+    holes.forEach((hi, j) => {
+      const x = x0 + 92 + j * cw;
+      text(String(hi + 1), x + cw / 2, y + 4, WHITE, FONT(8), "center");
+      text(String(st.pars[hi]), x + cw / 2, y + rh + 4, SUB, FONT(8, false), "center");
+    });
+    text("Tot", x0 + 92 + holes.length * cw + 6, y + 4, WHITE, FONT(8));
+    players.forEach((p, i) => {
+      const yy = y + rh * (i + 2);
+      ctx.fillStyle = PCOL[p.id % 8]; ctx.beginPath(); ctx.arc(x0 + 4, yy + 8, 3.5, 0, 7); ctx.fill();
+      text(p.name.slice(0, 12), x0 + 12, yy + 4, p.connected ? WHITE : "#7b8798", FONT(8, false));
+      let tot = 0;
+      holes.forEach((hi, j) => {
+        const x = x0 + 92 + j * cw;
+        rrect(x + 2, yy + 1, cw - 4, rh - 3, 2, "rgba(255,255,255,0.93)");
+        if (hi < p.scores.length) {
+          const sc = p.scores[hi], par = st.pars[hi];
+          tot += sc;
+          const col = sc < par ? "#c0281c" : sc === par ? INK : "#2048b0";
+          text(String(sc), x + cw / 2, yy + 4, col, FONT(8), "center");
+          if (sc < par) { ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x + cw / 2, yy + 8.5, 6.5, 0, 7); ctx.stroke(); }
+        }
+      });
+      if (tot) text(String(tot), x0 + 92 + holes.length * cw + 6, yy + 4, WHITE, FONT(8));
+    });
+    y += rh * (players.length + 2) + 8;
+  }
+  text(players.map(p => `${p.name} ${scoreStr(relScore(st, p))}`).join("    "), bx + 12, byy + h - 16, GOLD, FONT(8));
+  // what happens next
+  const by2 = byy + h + 10;
+  if (st.phase === "hole_done") {
+    if (S.isHost) button("Next hole  ›", SW / 2 - 60, by2, 120, 24, nextHole, !busy(), "gold");
+    else { const m = "Waiting for the host to start the next hole"; const mw = textW(m, FONT(8.5)) + 20; rrect(SW / 2 - mw / 2, by2, mw, 20, 3, PANEL); text(m, SW / 2, by2 + 5.5, WHITE, FONT(8.5), "center"); }
+  } else if (st.phase === "round_done" && st.tournament) {
+    button("See the leaderboard", SW / 2 - 155, by2, 150, 24, toLeaderboard, !busy(), "gold");
+    button("Back to the clubhouse", SW / 2 + 5, by2, 150, 24, nextHole, !busy(), "dark");
+  } else if (st.phase === "round_done") button("Back to the clubhouse", SW / 2 - 75, by2, 150, 24, nextHole, !busy(), "gold");
+  else button("Close", SW / 2 - 40, by2, 80, 20, () => { S.showCard = false; }, true, "dark");
+}
+
+for (const f of ['400 10px Inter', '600 10px Inter', '700 10px "Space Grotesk"']) document.fonts?.load(f);
+initTitle();
+requestAnimationFrame(frame);
+
+// ------------------------------------------------------------ tournaments
+const TOUR_KEYS = "fw386-tourkeys";   // host keys for tournaments created on this device
+const tourKeys = () => { try { return JSON.parse(localStorage.getItem(TOUR_KEYS)) || {}; } catch { return {}; } };
+const DIFF_NAMES = { any: "each player picks", wuss: "Wuss", normal: "Normal", bigdawwg: "Big Dawwg" };
+$("tour-wind").innerHTML = $("lobby-wind").innerHTML;
+$("tour-greens").innerHTML = $("lobby-greens").innerHTML;
+{ const c = savedSettings(); $("tour-wind").value = c.wind; $("tour-greens").value = c.greens; }
+
+function showTourScreen() {
+  S.mode = "title";
+  $("overlay").classList.remove("hidden");
+  $("screen-title").classList.add("hidden");
+  $("screen-lobby").classList.add("hidden");
+  $("screen-tour").classList.remove("hidden");
+  $("tour-msg").textContent = "";
+}
+function showTourPick() {
+  S.tour = null;
+  showTourScreen();
+  $("tour-pick").classList.remove("hidden");
+  $("tour-show").classList.add("hidden");
+  $("tour-title").textContent = "Official rounds";
+  const u = new URL(location.href); u.searchParams.delete("tour"); history.replaceState(null, "", u);
+}
+function openTour(code) {
+  showTourScreen();
+  $("tour-msg").textContent = "Loading...";
+  connect().emit("t-get", { code }, (r) => {
+    if (!r.ok) { showTourPick(); $("tour-code").value = code; $("tour-msg").textContent = r.error; return; }
+    $("tour-msg").textContent = "";
+    showTourBoard(r.tournament);
+  });
+}
+const fmtPar = (v) => v === 0 ? "E" : v > 0 ? `+${v}` : `${v}`;
+function showTourBoard(t) {
+  S.tour = t;
+  if (S.mode !== "title" || $("screen-tour").classList.contains("hidden")) return;   // live update while playing
+  $("tour-pick").classList.add("hidden");
+  $("tour-show").classList.remove("hidden");
+  $("tour-title").textContent = t.name;
+  $("tour-show-code").textContent = t.code;
+  const u = new URL(location.origin); u.searchParams.set("tour", t.code);
+  $("tour-link").value = u.href;
+  const here = new URL(location.href); here.searchParams.set("tour", t.code); history.replaceState(null, "", here);
+  $("tour-conds").textContent = `${t.courseName} (par ${t.par}) · ${describeSettings(t.settings, false)} · Difficulty: ${DIFF_NAMES[t.difficulty]} · No mulligans. Everyone gets the same pin positions and wind on each hole.`;
+  const key = tourKeys()[t.code];
+  $("tour-host-note").classList.toggle("hidden", !key);
+  $("btn-tour-delete").classList.toggle("hidden", !key);
+  $("btn-tour-delete").textContent = "Delete tournament";
+  const showDiff = t.difficulty === "any";
+  // positions: finished cards ranked by total, ties share a place
+  let pos = 0, last = null;
+  const rows = t.entries.map((e, i) => {
+    let place = "";
+    if (e.status === "done") { if (e.total !== last) { pos = i + 1; last = e.total; } place = String(pos); }
+    const status = e.status === "done" ? "F" : e.status === "playing" ? (e.thru ? `thru ${e.thru} · playing` : "teeing off")
+      : e.status === "withdrew" ? `WD (thru ${e.thru})` : `DNF (thru ${e.thru})`;
+    const cls = e.toPar < 0 ? "under" : e.toPar > 0 ? "over" : "";
+    const dim = e.status === "withdrew" || e.status === "dnf" ? ' class="muted"' : "";
+    return `<tr${dim}><td class="num">${place}</td><td>${escapeHtml(e.name)}</td>` +
+      (showDiff ? `<td>${DIFF_NAMES[e.difficulty] || ""}</td>` : "") +
+      `<td class="num ${e.thru ? cls : ""}">${e.thru ? fmtPar(e.toPar) : "-"}</td><td>${status}</td><td class="num">${e.thru ? e.total : ""}</td>` +
+      (key ? `<td><button class="x" data-id="${e.id}" title="Take ${escapeHtml(e.name)}'s card off the board" aria-label="Remove ${escapeHtml(e.name)}">×</button></td>` : "") + "</tr>";
+  });
+  $("tour-board").innerHTML = `<tr><th></th><th>Player</th>${showDiff ? "<th>Difficulty</th>" : ""}<th class="num">To par</th><th></th><th class="num">Total</th>${key ? "<th></th>" : ""}</tr>` +
+    (rows.length ? rows.join("") : `<tr><td class="empty" colspan="7">No cards yet. Be the first to tee off.</td></tr>`);
+  for (const b of $("tour-board").querySelectorAll("button.x")) b.onclick = () =>
+    S.socket.emit("t-remove", { code: t.code, hostKey: key, id: b.dataset.id }, (r) => { if (!r.ok) $("tour-msg").textContent = "Could not remove that card."; });
+}
+
+$("btn-tours").onclick = () => { unlockAudio(); showTourPick(); };
+$("btn-tour-back").onclick = () => { S.tour = null; const u = new URL(location.href); u.searchParams.delete("tour"); history.replaceState(null, "", u); toTitle(""); };
+$("btn-tour-other").onclick = () => showTourPick();
+$("btn-tour-open").onclick = () => {
+  const code = $("tour-code").value.trim();
+  if (!code) { $("tour-msg").textContent = "Type the tournament code."; return; }
+  openTour(code);
+};
+$("tour-code").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btn-tour-open").click(); });
+$("btn-tour-create").onclick = () => {
+  const settings = { wind: $("tour-wind").value, greens: $("tour-greens").value };
+  connect().emit("t-create", { name: $("tour-name").value, course: $("tour-course").value, settings, difficulty: $("tour-diff").value }, (r) => {
+    if (!r.ok) { $("tour-msg").textContent = r.error; return; }
+    localStorage.setItem(TOUR_KEYS, JSON.stringify({ ...tourKeys(), [r.tournament.code]: r.hostKey }));
+    showTourBoard(r.tournament);
+    openTour(r.tournament.code);   // also starts live updates
+  });
+};
+$("btn-tour-copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("tour-link").value); $("tour-msg").textContent = "Link copied."; }
+  catch { $("tour-link").select(); }
+};
+$("btn-tour-play").onclick = () => {
+  unlockAudio();
+  if (!S.tour) return;
+  connect().emit("create", { names: names(), difficulty: difficulty(), tournament: S.tour.code }, (r) => {
+    if (!r.ok) { $("tour-msg").textContent = r.error; return; }
+    saveSession(r);
+  });
+};
+$("btn-tour-delete").onclick = () => {
+  const b = $("btn-tour-delete"), t = S.tour;
+  if (!t) return;
+  if (b.textContent !== "Click again to delete it for everyone") { b.textContent = "Click again to delete it for everyone"; return; }
+  S.socket.emit("t-delete", { code: t.code, hostKey: tourKeys()[t.code] }, (r) => {
+    if (!r.ok) { $("tour-msg").textContent = "Could not delete it."; return; }
+    const k = tourKeys(); delete k[t.code]; localStorage.setItem(TOUR_KEYS, JSON.stringify(k));
+    showTourPick(); $("tour-msg").textContent = `${t.name} was deleted.`;
+  });
+};

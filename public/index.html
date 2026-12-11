@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0E1B2C">
+<title>Just Tap It In</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="stage">
+  <canvas id="game" width="1280" height="960"></canvas>
+  <div id="chatline" class="chatline hidden">
+    <input id="cl-input" type="text" maxlength="200" autocomplete="off" placeholder="Say something  (Enter to send, Esc to cancel)" aria-label="Chat message">
+  </div>
+  <section id="chatwin" class="chatwin hidden" aria-label="Chat">
+    <div id="cw-head" class="cw-head">
+      <span class="cw-title">Chat</span>
+      <span id="cw-unread" class="cw-badge hidden">0</span>
+      <span class="cw-hint">drag to move</span>
+      <button id="cw-min" class="cw-btn" aria-label="Minimize chat">&#8211;</button>
+      <button id="cw-close" class="cw-btn" aria-label="Close chat">&#215;</button>
+    </div>
+    <div id="cw-log" class="cw-log" aria-live="polite"></div>
+    <div class="cw-row">
+      <input id="cw-input" maxlength="140" placeholder="Type a message, Enter to send" autocomplete="off" aria-label="Chat message">
+      <button id="cw-send" class="cw-send">Send</button>
+    </div>
+    <div id="cw-grip" class="cw-grip" aria-label="Resize chat" title="Drag to resize"></div>
+  </section>
+
+  <div id="overlay">
+    <!-- title / clubhouse -->
+    <section id="screen-title" class="screen">
+      <h1>JUST TAP IT IN</h1>
+      <p class="tag">Championship golf, the way it used to be</p>
+      <div class="win">
+        <div class="titlebar"><span class="tag-hole">TEE TIME</span>Clubhouse</div>
+        <div class="body">
+          <label>Your name <small>(several names with commas = take turns on this device)</small>
+            <input id="names" maxlength="60" autocomplete="nickname" placeholder="Leon">
+          </label>
+          <label>Course
+            <select id="course"></select>
+          </label>
+          <label>Difficulty <small>(how much a mistimed third click hooks or slices)</small>
+            <select id="difficulty">
+              <option value="wuss">Wuss - forgiving, small hooks and slices</option>
+              <option value="normal" selected>Normal</option>
+              <option value="bigdawwg">Big Dawwg - tiny sweet spot, big misses</option>
+            </select>
+          </label>
+          <button id="btn-create" class="btn primary">Start a new game</button>
+          <div class="divider"><span>or join a friend</span></div>
+          <div class="row">
+            <input id="code" maxlength="12" placeholder="Game code, e.g. FORE-4827" autocapitalize="characters" autocomplete="off">
+            <button id="btn-join" class="btn">Join</button>
+          </div>
+          <div class="divider"><span>or play a tournament</span></div>
+          <button id="btn-tours" class="btn">Tournaments  &middot;  official rounds and leaderboards</button>
+          <p id="title-msg" class="msg"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- tournaments -->
+    <section id="screen-tour" class="screen hidden">
+      <div class="win wide">
+        <div class="titlebar"><span class="tag-hole">TOURNAMENT</span><span id="tour-title">Official rounds</span></div>
+        <div class="body">
+          <!-- pick or host -->
+          <div id="tour-pick">
+            <p class="note">The host sets the course and conditions. Everyone plays their own round whenever they like, alone or with friends, and the game posts each card to the leaderboard as they play. Mulligans are never allowed, so every card is official.</p>
+            <label>Tournament code
+              <div class="row">
+                <input id="tour-code" maxlength="14" placeholder="e.g. OPEN-4827" autocapitalize="characters" autocomplete="off">
+                <button id="btn-tour-open" class="btn primary">Open</button>
+              </div>
+            </label>
+            <div class="divider"><span>or host a new one</span></div>
+            <label>Tournament name
+              <input id="tour-name" maxlength="40" placeholder="Brock Family Open">
+            </label>
+            <label>Course
+              <select id="tour-course"></select>
+            </label>
+            <div class="row">
+              <label>Wind <select id="tour-wind"></select></label>
+              <label>Green speed <select id="tour-greens"></select></label>
+            </div>
+            <label>Difficulty
+              <select id="tour-diff">
+                <option value="any">Each player picks (shown on the leaderboard)</option>
+                <option value="wuss">Everyone plays Wuss</option>
+                <option value="normal" selected>Everyone plays Normal</option>
+                <option value="bigdawwg">Everyone plays Big Dawwg</option>
+              </select>
+            </label>
+            <button id="btn-tour-create" class="btn">Create tournament</button>
+          </div>
+          <!-- one tournament -->
+          <div id="tour-show" class="hidden">
+            <div class="code-box">Tournament code <b id="tour-show-code"></b></div>
+            <div class="row share">
+              <input id="tour-link" readonly>
+              <button id="btn-tour-copy" class="btn">Copy link</button>
+            </div>
+            <p id="tour-conds" class="note"></p>
+            <div class="board-wrap"><table id="tour-board" class="board"></table></div>
+            <p id="tour-host-note" class="note hidden">You're the host of this tournament (on this device). Use &times; to take a card off the board, for example so someone whose round was cut short can play again.</p>
+            <button id="btn-tour-play" class="btn primary">Play my official round</button>
+            <p class="note">Uses the name(s) on the clubhouse screen. Friends can join your round with its game code. Each name posts one card.</p>
+            <div class="row">
+              <button id="btn-tour-other" class="btn">Another tournament</button>
+              <button id="btn-tour-delete" class="btn hidden">Delete tournament</button>
+            </div>
+          </div>
+          <div class="row"><button id="btn-tour-back" class="btn">Back to the clubhouse</button></div>
+          <p id="tour-msg" class="msg"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- lobby -->
+    <section id="screen-lobby" class="screen hidden">
+      <div class="win">
+        <div class="titlebar"><span class="tag-hole">LOBBY</span>Waiting on the first tee</div>
+        <div class="body">
+          <div class="code-box">Game code <b id="lobby-code"></b></div>
+          <div class="row share">
+            <input id="share-link" readonly>
+            <button id="btn-copy" class="btn">Copy link</button>
+          </div>
+          <ul id="lobby-players"></ul>
+          <div class="row voice-row">
+            <button id="btn-voice" class="btn">Join voice</button>
+            <button id="btn-mute" class="btn hidden">Mute</button>
+            <span id="voice-status" class="voice-status"></span>
+          </div>
+          <div id="lobby-chat" class="chatlog"></div>
+          <div class="row">
+            <input id="lobby-chat-input" maxlength="140" placeholder="Say something..." autocomplete="off">
+            <button id="btn-lobby-send" class="btn">Send</button>
+          </div>
+          <label id="lobby-course-wrap">Course
+            <select id="lobby-course"></select>
+          </label>
+          <p id="lobby-tour" class="note hidden"></p>
+          <div id="lobby-settings-wrap" class="row">
+            <label>Wind
+              <select id="lobby-wind"></select>
+            </label>
+            <label>Green speed
+              <select id="lobby-greens"></select>
+            </label>
+            <label>Mulligans
+              <select id="lobby-mull"></select>
+            </label>
+          </div>
+          <p id="lobby-course-name" class="msg"></p>
+          <div class="row">
+            <button id="btn-start" class="btn primary">Tee off</button>
+            <button id="btn-leave" class="btn">Leave</button>
+          </div>
+          <p id="lobby-msg" class="msg"></p>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

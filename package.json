@@ -1,0 +1,16 @@
+{
+  "name": "just-tap-it-in",
+  "version": "1.0.0",
+  "description": "Links-386-style multiplayer golf in the browser",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "build": "echo \"nothing to build\"",
+    "start": "node server.js"
+  },
+  "engines": { "node": ">=18" },
+  "license": "MIT",
+  "dependencies": {
+    "socket.io": "^4.8.1"
+  }
+}

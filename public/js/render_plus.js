@@ -1,0 +1,375 @@
+// Enhanced renderer: the same heightfield ray-caster as the classic one, but
+// at full screen resolution, with sun lighting, soft tree shadows, aerial
+// haze, clouds, procedural grass detail, reflective water and hand-shaded
+// tree sprites with mipmaps.  Like the classic renderer it draws one still
+// picture per shot, so it can afford the extra work.
+
+import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, PINE, OAK, DOGWOOD, makeRng } from "/shared/course.js";
+import { Renderer } from "./render.js";
+
+// ---- noise
+function hash(ix, iy) {
+  let h = (Math.imul(ix, 374761393) + Math.imul(iy, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function vnoise(x, y) {
+  const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+  const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+  const a = hash(ix, iy), b = hash(ix + 1, iy), c = hash(ix, iy + 1), d = hash(ix + 1, iy + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+const fbm = (x, y, o = 4) => { let s = 0, a = 0.5, f = 1; for (let i = 0; i < o; i++) { s += a * vnoise(x * f, y * f); f *= 2.03; a *= 0.5; } return s / (1 - Math.pow(0.5, o)); };
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// sun: from the left and a little behind the golfer, 38 degrees up
+const SUN_EL = 38 * Math.PI / 180, SUN_AZ = Math.atan2(-0.8, -0.45);   // direction the light comes FROM (x, y)
+const SUN = [Math.cos(SUN_EL) * Math.cos(SUN_AZ), Math.cos(SUN_EL) * Math.sin(SUN_AZ), Math.sin(SUN_EL)];
+const HAZE = [178, 199, 214];
+
+const ALBEDO = {
+  [ROUGH]: [50, 102, 38], [FAIRWAY]: [84, 150, 56], [GREEN]: [92, 168, 68], [SAND]: [226, 212, 168],
+  [WATER]: [40, 78, 112], [TEE]: [86, 154, 60], [FRINGE]: [72, 136, 50], [STRAW]: [124, 92, 56],
+};
+
+// ---- tree sprites: clumps shaded as little spheres, lit from the sun side
+function sprite(kind, variant) {
+  const rng = makeRng(1000 + kind * 37 + variant * 11);
+  const N = (s) => rng.normal(0, s);
+  let w, h, clumps = [], trunk;
+  if (kind === PINE) {        // loblolly: tall bare trunk, crown in the top third
+    w = 110; h = 300;
+    trunk = { x: w / 2 + N(2), top: h * 0.12, w0: 8, w1: 3 };
+    // a few branch tufts, each made of many small needle clusters
+    for (let b = 0; b < 9; b++) {
+      const by = h * (0.03 + 0.36 * rng.random()), bx = w / 2 + N(w * 0.12 + w * 0.2 * (by / (h * 0.4)));
+      for (let i = 0; i < 16; i++)
+        clumps.push({ x: bx + N(w * 0.07), y: by + N(h * 0.022), r: w * rng.uniform(0.035, 0.075), z: rng.uniform(0, 10) });
+    }
+  } else if (kind === OAK) {
+    w = 220; h = 190;
+    trunk = { x: w / 2 + N(3), top: h * 0.45, w0: 16, w1: 7 };
+    for (let i = 0; i < 170; i++) {
+      const a = rng.uniform(0, Math.PI * 2), d = Math.sqrt(rng.random());
+      clumps.push({ x: w / 2 + Math.cos(a) * d * w * 0.38, y: h * 0.36 + Math.sin(a) * d * h * 0.3, r: w * rng.uniform(0.035, 0.075), z: rng.uniform(0, 10) });
+    }
+  } else {
+    w = 120; h = 100;
+    trunk = { x: w / 2, top: h * 0.55, w0: 7, w1: 4 };
+    for (let i = 0; i < 34; i++) {
+      const a = rng.uniform(0, Math.PI * 2), d = Math.sqrt(rng.random());
+      clumps.push({ x: w / 2 + Math.cos(a) * d * w * 0.34, y: h * 0.38 + Math.sin(a) * d * h * 0.26, r: w * rng.uniform(0.08, 0.14), z: rng.uniform(0, 6) });
+    }
+  }
+  const data = new Float32Array(w * h * 4), zb = new Float32Array(w * h).fill(-1e9);
+  const L = [-0.62, -0.45, 0.64];   // light in sprite space (x right, y down, z toward viewer)
+  // trunk
+  for (let y = Math.floor(trunk.top); y < h; y++) {
+    const t = (y - trunk.top) / (h - trunk.top), tw = trunk.w1 + (trunk.w0 - trunk.w1) * t;
+    for (let x = Math.floor(trunk.x - tw / 2); x <= Math.ceil(trunk.x + tw / 2); x++) {
+      if (x < 0 || x >= w) continue;
+      const u = (x - trunk.x) / (tw / 2 + 0.01);
+      if (Math.abs(u) > 1) continue;
+      const nz = Math.sqrt(1 - u * u), lit = 0.45 + 0.75 * Math.max(0, u * L[0] + nz * L[2]);
+      const bark = 0.85 + 0.3 * vnoise(x * 0.9, y * 0.18 + variant * 9);
+      const i = (y * w + x) * 4;
+      data[i] = 92 * lit * bark; data[i + 1] = 70 * lit * bark; data[i + 2] = 52 * lit * bark; data[i + 3] = 1;
+      zb[y * w + x] = -5;
+    }
+  }
+  const base = kind === DOGWOOD ? [70, 112, 46] : kind === OAK ? [56, 98, 38] : [42, 80, 40];
+  for (const c of clumps) {
+    for (let y = Math.max(0, Math.floor(c.y - c.r)); y < Math.min(h, Math.ceil(c.y + c.r)); y++)
+      for (let x = Math.max(0, Math.floor(c.x - c.r)); x < Math.min(w, Math.ceil(c.x + c.r)); x++) {
+        const dx = (x - c.x) / c.r, dy = (y - c.y) / c.r, d2 = dx * dx + dy * dy;
+        const rag = 0.6 + 0.5 * vnoise(x * 0.7 + c.x, y * 0.7 + c.y);   // ragged edges
+        if (d2 > rag * rag || hash(x * 13 + kind, y * 7 + variant) < 0.07) continue;   // gaps between needles
+        const nz = Math.sqrt(Math.max(0, 1 - d2)), z = c.z + nz * c.r;
+        const p = y * w + x;
+        if (z <= zb[p]) continue;
+        zb[p] = z;
+        const lam = Math.max(0, dx * L[0] + dy * L[1] + nz * L[2]);
+        const depthShade = 0.75 + 0.25 * (1 - y / h);                  // crown darker underneath
+        const needles = 0.62 + 0.7 * hash(x * 3 + variant, y * 5 + kind) * (0.6 + 0.4 * vnoise(x * 0.5, y * 0.5));
+        let lit = (0.34 + 0.9 * lam) * depthShade * needles;
+        let col = base;
+        if (kind === DOGWOOD && hash(x, y * 7 + variant) < 0.3) col = variant % 2 ? [240, 238, 228] : [236, 160, 190];
+        const i = p * 4;
+        data[i] = col[0] * lit; data[i + 1] = col[1] * lit * 1.02; data[i + 2] = col[2] * lit; data[i + 3] = 1;
+      }
+  }
+  // mip chain (premultiplied 2x2 averages) so distant trees don't sparkle
+  const levels = [{ w, h, d: data }];
+  let cur = levels[0];
+  while (cur.w > 4 && cur.h > 4) {
+    const nw = cur.w >> 1, nh = cur.h >> 1, nd = new Float32Array(nw * nh * 4);
+    for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) {
+      let r = 0, g = 0, b = 0, a = 0;
+      for (const [ox, oy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+        const i = ((y * 2 + oy) * cur.w + x * 2 + ox) * 4, al = cur.d[i + 3];
+        r += cur.d[i] * al; g += cur.d[i + 1] * al; b += cur.d[i + 2] * al; a += al;
+      }
+      const i = (y * nw + x) * 4;
+      if (a > 0) { nd[i] = r / a; nd[i + 1] = g / a; nd[i + 2] = b / a; }
+      nd[i + 3] = a / 4;
+    }
+    cur = { w: nw, h: nh, d: nd }; levels.push(cur);
+  }
+  return { w, h, levels };
+}
+
+export class RendererPlus {
+  constructor(W = 1280, H = 960) {
+    this.W = W; this.H = H;
+    this.S = 1500; this.zmax = 1100;
+    this.zs = new Float32Array(this.S);
+    for (let i = 0; i < this.S; i++) this.zs[i] = 0.3 * Math.pow(this.zmax / 0.3, i / (this.S - 1));
+    this.sprites = {};
+    for (const k of [PINE, OAK, DOGWOOD]) this.sprites[k] = [0, 1, 2].map(v => sprite(k, v));
+    this.rgba = new Uint8ClampedArray(W * H * 4);
+    this.zbuf = new Float32Array(W * H);
+  }
+
+  // per-hole grids: albedo and light (sun + soft tree shadows)
+  prepare(hole) {
+    const { rows, cols, terrain, height } = hole;
+    const n = rows * cols;
+    const alb = new Float32Array(n * 3), occ = new Float32Array(n);
+    // tree shadows, cast away from the sun
+    const tanEl = Math.tan(SUN_EL), sdx = -Math.cos(SUN_AZ), sdy = -Math.sin(SUN_AZ);
+    for (const [x, y, th, rad, kind] of hole.trees) {
+      const ch = kind === PINE ? th * 0.82 : th * 0.6, cr = kind === PINE ? rad * 1.25 : rad * 1.1;
+      const off = ch / tanEl, stretch = 1 / Math.sin(SUN_EL);
+      const cx = x + sdx * off, cy = y + sdy * off;
+      const R = cr * stretch + 1;
+      for (let r = Math.max(0, Math.floor((cy - R) * RES)); r < Math.min(rows, Math.ceil((cy + R) * RES)); r++)
+        for (let c = Math.max(0, Math.floor((cx - R) * RES)); c < Math.min(cols, Math.ceil((cx + R) * RES)); c++) {
+          const px = (c + 0.5) / RES - cx, py = (r + 0.5) / RES - cy;
+          const along = px * sdx + py * sdy, across = -px * sdy + py * sdx;
+          const d = Math.hypot(along / stretch, across) / cr;
+          const v = (1 - sstep(0.55, 1.05, d)) * (0.75 + 0.25 * vnoise(c * 0.6, r * 0.6));
+          if (v > occ[r * cols + c]) occ[r * cols + c] = v;
+        }
+      // trunk shadow line
+      for (let t = 0; t < off; t += 0.5) {
+        const c = Math.floor((x + sdx * t) * RES), r = Math.floor((y + sdy * t) * RES);
+        if (r >= 0 && r < rows && c >= 0 && c < cols) occ[r * cols + c] = Math.max(occ[r * cols + c], 0.8);
+      }
+    }
+    // sand mask for bunker lips
+    const sand = new Float32Array(n);
+    for (let i = 0; i < n; i++) sand[i] = terrain[i] === SAND ? 1 : 0;
+    const sandB = blur(sand, rows, cols, 3);
+    const light = new Float32Array(n);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const i = r * cols + c, t = terrain[i];
+      let [R, G, B] = ALBEDO[t];
+      const X = c / RES, Y = r / RES;
+      const big = 0.9 + 0.2 * fbm(X * 0.08, Y * 0.08, 3);   // large patchy variation
+      let m = big;
+      if (t === STRAW) { const k = fbm(X * 0.5, Y * 0.5, 3); R *= 0.85 + 0.3 * k; G *= 0.85 + 0.3 * k; B *= 0.8 + 0.3 * k; }
+      if (t === SAND && sandB[i] < 0.8) m *= 0.8 + 0.25 * (sandB[i] / 0.8);   // shaded face of the lip
+      if (t !== SAND && sandB[i] > 0.05) { R *= 0.92; G *= 0.95; }             // longer grass around bunkers
+      alb[i * 3] = R * m; alb[i * 3 + 1] = G * m; alb[i * 3 + 2] = B * m;
+      const cl = Math.max(0, c - 1), cr = Math.min(cols - 1, c + 1), ru = Math.max(0, r - 1), rd = Math.min(rows - 1, r + 1);
+      const gx = (height[r * cols + cr] - height[r * cols + cl]) / ((cr - cl) / RES);
+      const gy = (height[rd * cols + c] - height[ru * cols + c]) / ((rd - ru) / RES);
+      const nl = Math.hypot(gx, gy, 1);
+      const lam = Math.max(0, (-gx * SUN[0] - gy * SUN[1] + SUN[2]) / nl);
+      const sh = 1 - 0.78 * occ[i];
+      light[i] = t === WATER ? 1 - 0.35 * occ[i] : 0.42 * (1 - 0.25 * occ[i]) + 0.95 * lam * sh;
+    }
+    this.alb = alb; this.light = light; this.hole = hole;
+    // real trees in a band just outside the hole, so nearby woods aren't a flat wall
+    const rng = makeRng(977 * (hole.number || 1) + 13), extra = [];
+    const BAND = 26, area = (hole.W + 2 * BAND) * (hole.L + 2 * BAND) - hole.W * hole.L;
+    for (let k = 0; k < area / 26; k++) {
+      const x = rng.uniform(-BAND, hole.W + BAND), y = rng.uniform(-BAND, hole.L + BAND);
+      const r1 = rng.random(), r2 = rng.random(), r3 = rng.random();
+      if (x >= -1 && x <= hole.W + 1 && y >= -1 && y <= hole.L + 1) continue;
+      extra.push(r3 < 0.85 ? [x, y, 16 + 11 * r1, 2.6 + r2, PINE] : [x, y, 10 + 6 * r1, 4.5 + 2 * r2, OAK]);
+    }
+    this.trees = hole.trees.concat(extra);
+    this.BAND = BAND;
+  }
+
+  render(hole, cam) {
+    if (this.hole !== hole) this.prepare(hole);
+    const { W, H, S, zs, rgba, zbuf, alb, light } = this;
+    const hm = hole.height, rows = hole.rows, cols = hole.cols;
+    const t0 = performance.now();
+    for (let c = 0; c < W; c++) {
+      const u = (c - W / 2 + 0.5) / cam.f;
+      const dx = cam.fx + cam.rx * u, dy = cam.fy + cam.ry * u;
+      let ybuf = H;
+      for (let s = 0; s < S && ybuf > 0; s++) {
+        const z = zs[s];
+        const px = cam.x + dx * z, py = cam.y + dy * z;
+        const inside = px >= 0 && px < hole.W && py >= 0 && py < hole.L;
+        let gx = px * RES - 0.5, gy = py * RES - 0.5;
+        gx = gx < 0 ? 0 : (gx > cols - 1.001 ? cols - 1.001 : gx);
+        gy = gy < 0 ? 0 : (gy > rows - 1.001 ? rows - 1.001 : gy);
+        const c0 = gx | 0, r0 = gy | 0, tx = gx - c0, ty = gy - r0;
+        const k = r0 * cols + c0;
+        const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
+        let h = hm[k] * w00 + hm[k + 1] * w10 + hm[k + cols] * w01 + hm[k + cols + 1] * w11;
+        let R, G, B, wood = false, g0 = h;
+        if (inside) {
+          const k3 = k * 3, kc = (k + cols) * 3;
+          R = alb[k3] * w00 + alb[k3 + 3] * w10 + alb[kc] * w01 + alb[kc + 3] * w11;
+          G = alb[k3 + 1] * w00 + alb[k3 + 4] * w10 + alb[kc + 1] * w01 + alb[kc + 4] * w11;
+          B = alb[k3 + 2] * w00 + alb[k3 + 5] * w10 + alb[kc + 2] * w01 + alb[kc + 5] * w11;
+          const L = light[k] * w00 + light[k + 1] * w10 + light[k + cols] * w01 + light[k + cols + 1] * w11;
+          const t = hole.terrain[Math.round(gy) * cols + Math.round(gx)];
+          let m = 1;
+          if (t === WATER) {
+            // sky reflected at a grazing angle, deeper colour looking down, small ripples
+            const down = (cam.z - h) / z;
+            const fres = Math.min(0.85, 0.12 + 0.75 * Math.exp(-down * 7));
+            const rip = 1 + 0.1 * (vnoise(px * 1.2, py * 3.1) - 0.5) + (z < 60 ? 0.08 * (vnoise(px * 6, py * 9) - 0.5) : 0);
+            R = (R * L * (1 - fres) + 196 * fres) * rip; G = (G * L * (1 - fres) + 214 * fres) * rip; B = (B * L * (1 - fres) + 230 * fres) * rip;
+          } else {
+          if (t === FAIRWAY || t === TEE) m = 0.94 + 0.12 * sstep(-0.25, 0.25, Math.sin(py * Math.PI / 9));   // mowing stripes
+          else if (t === GREEN) m = 0.97 + 0.06 * sstep(-0.3, 0.3, Math.sin((px + py) * Math.PI / 3));
+          if (z < 90) {   // close-up grass/sand grain, faded out with distance
+            const amp = (1 - z / 90) * (t === SAND ? 0.08 : t === STRAW ? 0.22 : t === GREEN ? 0.07 : 0.16);
+            m *= 1 + amp * (vnoise(px * 6, py * 6) * 0.6 + vnoise(px * 17, py * 17) * 0.4 - 0.5) * 2;
+          }
+          m *= L;
+          R *= m; G *= m; B *= m;
+          }
+        } else if (Math.hypot(Math.max(0, -px, px - hole.W), Math.max(0, -py, py - hole.L)) < this.BAND) {
+          // forest floor under the trees just outside the hole
+          const k = 0.5 + 0.35 * fbm(px * 0.4, py * 0.4, 3);
+          R = 104 * k; G = 80 * k; B = 50 * k;
+        } else {
+          // the woods beyond the hole: a lumpy canopy of tree crowns over shaded trunks
+          const detail = Math.max(0, 1 - z / 700);                         // fewer, softer lumps far away
+          const cn = fbm(px * 0.22, py * 0.22, detail > 0.3 ? 3 : 2);
+          h += 14 + 3 * Math.sin(px * 0.11) * Math.cos(py * 0.09) + 4.5 * cn * (0.4 + 0.6 * detail);
+          const lit = 0.5 + 0.75 * sstep(0.3, 0.8, cn) * (0.5 + 0.5 * detail);
+          R = 36 * lit; G = 72 * lit; B = 34 * lit;
+          wood = true;
+        }
+        const sy = cam.horizon - (h - cam.z) / z * cam.f;
+        const top = Math.max(0, Math.ceil(sy - 0.5));
+        if (top < ybuf) {
+          const fg = Math.min(0.92, 1 - Math.exp(-z / 560));
+          R = R * (1 - fg) + HAZE[0] * fg; G = G * (1 - fg) + HAZE[1] * fg; B = B * (1 - fg) + HAZE[2] * fg;
+          // the face of the tree line: crowns on top, trunks and shade below
+          const crownBase = g0 + 7.5, trunkLine = vnoise(px * 1.7 + py * 1.7, 3.3) > 0.62;
+          const tr = 70 * (1 - fg) + HAZE[0] * fg, tg = 56 * (1 - fg) + HAZE[1] * fg, tb = 40 * (1 - fg) + HAZE[2] * fg;
+          const ur = 26 * (1 - fg) + HAZE[0] * fg, ug = 40 * (1 - fg) + HAZE[1] * fg, ub = 24 * (1 - fg) + HAZE[2] * fg;
+          for (let y = top; y < ybuf; y++) {
+            const p = y * W + c, q = p * 4;
+            let r = R, g = G, b = B;
+            if (wood) {
+              const wh = cam.z + (cam.horizon - y) * z / cam.f;   // height of this pixel on the wall
+              if (wh < crownBase) { if (trunkLine) { r = tr; g = tg; b = tb; } else { r = ur; g = ug; b = ub; } }
+              else if (wh < crownBase + 2) { const k = (wh - crownBase) / 2; r = ur + (R - ur) * k; g = ug + (G - ug) * k; b = ub + (B - ub) * k; }
+            }
+            rgba[q] = r; rgba[q + 1] = g; rgba[q + 2] = b; rgba[q + 3] = 255;
+            zbuf[p] = z;
+          }
+          ybuf = top;
+        }
+      }
+      // sky with clouds on a high plane, fading into haze at the horizon
+      const az = cam.yaw + Math.atan(u);
+      for (let y = 0; y < ybuf; y++) {
+        const e = Math.atan((cam.horizon - y) / cam.f);
+        const t = Math.max(0, e) / 0.6;
+        let R = 200 - 135 * Math.min(1, t * 1.3), G = 218 - 100 * Math.min(1, t * 1.3), B = 232 - 32 * Math.min(1, t * 1.3);
+        if (e > 0.01) {
+          const dist = 1 / Math.tan(e);
+          const cx = Math.sin(az) * dist * 3, cy = Math.cos(az) * dist * 3;
+          const d = sstep(0.5, 0.78, fbm(cx * 0.18 + 3, cy * 0.18, 5));
+          const shade = 0.78 + 0.22 * sstep(0.4, 0.8, fbm(cx * 0.18 + 3.1, cy * 0.18 - 0.08, 4));
+          const fade = sstep(0.02, 0.12, e);
+          const a = d * fade * 0.95;
+          R = R * (1 - a) + 250 * shade * a; G = G * (1 - a) + 250 * shade * a; B = B * (1 - a) + 252 * shade * a;
+        }
+        const q = (y * W + c) * 4;
+        rgba[q] = R; rgba[q + 1] = G; rgba[q + 2] = B; rgba[q + 3] = 255;
+        zbuf[y * W + c] = 1e9;
+      }
+    }
+    this._drawTrees(hole, cam);
+    if (this._drawFlag) this._drawFlag(hole, cam);
+    this.ms = performance.now() - t0;
+    return new ImageData(new Uint8ClampedArray(rgba), W, H);
+  }
+
+  _drawTrees(hole, cam) {
+    const { W, H, rgba, zbuf } = this;
+    const items = [];
+    const halfFov = W / 2 / cam.f;
+    const trees = this.trees || hole.trees;
+    trees.forEach((t, i) => {
+      const dx = t[0] - cam.x, dy = t[1] - cam.y, depth = dx * cam.fx + dy * cam.fy;
+      if (depth < 1 || depth > 1000) return;
+      const side = dx * cam.rx + dy * cam.ry;
+      if (Math.abs(side) > depth * halfFov + t[3] * 3) return;
+      items.push([depth, side, i]);
+    });
+    items.sort((a, b) => b[0] - a[0]);
+    for (const [depth, side, i] of items) {
+      const [x, y, th, rad, kind] = trees[i];
+      const sp = this.sprites[kind][i % 3];
+      const widthY = kind === PINE ? rad * 3.0 : rad * 2.5;
+      const hpx = th / depth * cam.f, wpx = widthY / depth * cam.f;
+      if (hpx < 2) continue;
+      const lv = Math.max(0, Math.min(sp.levels.length - 1, Math.floor(Math.log2(sp.h / hpx))));
+      const L = sp.levels[lv];
+      const g = hole.heightAt(x, y);
+      const sx = W / 2 + side / depth * cam.f, baseY = cam.horizon - (g - cam.z) / depth * cam.f;
+      const x0 = sx - wpx / 2, y0 = baseY - hpx;
+      const fg = Math.min(0.92, 1 - Math.exp(-depth / 560));
+      const ya = Math.max(0, Math.floor(y0)), yb = Math.min(H, Math.ceil(y0 + hpx)), xa = Math.max(0, Math.floor(x0)), xb = Math.min(W, Math.ceil(x0 + wpx));
+      const smooth = hpx > L.h * 1.3;   // enlarged past the picture's resolution: blend neighbouring texels
+      for (let yy = ya; yy < yb; yy++) {
+        const fy = (yy + 0.5 - y0) / hpx * L.h - 0.5;
+        const sy = Math.min(L.h - 1, Math.max(0, Math.round(fy)));
+        for (let xx = xa; xx < xb; xx++) {
+          const p = yy * W + xx;
+          if (zbuf[p] <= depth) continue;
+          const fx = (xx + 0.5 - x0) / wpx * L.w - 0.5;
+          let cr, cg, cb, a;
+          if (smooth) {
+            const x0i = Math.max(0, Math.min(L.w - 2, Math.floor(fx))), y0i = Math.max(0, Math.min(L.h - 2, Math.floor(fy)));
+            const tx = Math.min(1, Math.max(0, fx - x0i)), ty = Math.min(1, Math.max(0, fy - y0i));
+            cr = 0; cg = 0; cb = 0; a = 0;
+            for (const [ox, oy, wt] of [[0, 0, (1 - tx) * (1 - ty)], [1, 0, tx * (1 - ty)], [0, 1, (1 - tx) * ty], [1, 1, tx * ty]]) {
+              const i = ((y0i + oy) * L.w + x0i + ox) * 4, al = L.d[i + 3] * wt;
+              cr += L.d[i] * al; cg += L.d[i + 1] * al; cb += L.d[i + 2] * al; a += al;
+            }
+            if (a < 0.04) continue;
+            cr /= a; cg /= a; cb /= a;
+            a = Math.min(1, a * 1.15);
+          } else {
+            const sx2 = Math.min(L.w - 1, Math.max(0, Math.round(fx)));
+            const si = (sy * L.w + sx2) * 4;
+            a = L.d[si + 3];
+            if (a < 0.04) continue;
+            cr = L.d[si]; cg = L.d[si + 1]; cb = L.d[si + 2];
+          }
+          const q = p * 4;
+          const r = cr * (1 - fg) + HAZE[0] * fg, gg = cg * (1 - fg) + HAZE[1] * fg, b = cb * (1 - fg) + HAZE[2] * fg;
+          rgba[q] = rgba[q] * (1 - a) + r * a; rgba[q + 1] = rgba[q + 1] * (1 - a) + gg * a; rgba[q + 2] = rgba[q + 2] * (1 - a) + b * a;
+          if (a > 0.5) zbuf[p] = depth;
+        }
+      }
+    }
+  }
+}
+
+function blur(a, rows, cols, r) {
+  const tmp = new Float32Array(a.length), out = new Float32Array(a.length);
+  for (let y = 0; y < rows; y++) { let s = 0; for (let x = -r; x < cols + r; x++) { if (x + r < cols) s += a[y * cols + Math.min(cols - 1, x + r)]; if (x - r - 1 >= 0) s -= a[y * cols + x - r - 1]; if (x >= 0 && x < cols) tmp[y * cols + x] = s / (2 * r + 1); } }
+  for (let x = 0; x < cols; x++) { let s = 0; for (let y = -r; y < rows + r; y++) { if (y + r < rows) s += tmp[Math.min(rows - 1, y + r) * cols + x]; if (y - r - 1 >= 0) s -= tmp[(y - r - 1) * cols + x]; if (y >= 0 && y < rows) out[y * cols + x] = s / (2 * r + 1); } }
+  return out;
+}
+
+// flag and the putting-green contour grid are shared with the classic renderer
+RendererPlus.prototype._drawFlag = Renderer.prototype._drawFlag;
+RendererPlus.prototype.drawGreenGrid = Renderer.prototype.drawGreenGrid;

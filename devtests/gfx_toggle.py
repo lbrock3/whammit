@@ -1,0 +1,25 @@
+import asyncio
+from playwright.async_api import async_playwright
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(executable_path="/usr/bin/google-chrome")
+        pg = await (await b.new_context(viewport={"width": 960, "height": 720})).new_page()
+        errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
+        await pg.goto("http://localhost:3111"); await pg.wait_for_timeout(800)
+        await pg.fill("#names", "Leon"); await pg.click("#btn-create"); await pg.wait_for_selector("#lobby-code:not(:empty)"); await pg.click("#btn-start")
+        await pg.wait_for_function("window.__fairway.view && !window.__fairway.banner", timeout=30000)
+        box = await pg.eval_on_selector("#game", "e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }")
+        L = lambda x, y: (box[0] + box[2] * x / 640, box[1] + box[3] * y / 480)
+        print("view size before:", await pg.evaluate("[__fairway.view.width, __fairway.view.height]"))
+        await pg.mouse.click(*L(403, 460)); await pg.wait_for_timeout(200)
+        await pg.screenshot(path="/home/claude/shots/gfx_menu.png")
+        await pg.mouse.click(*L(320, 56 + 30 + 6 * 28 + 11)); await pg.wait_for_timeout(600)
+        print("after Graphics click:", await pg.evaluate("[localStorage.getItem('fw386-gfx'), __fairway.view.width, __fairway.view.height]"))
+        await pg.mouse.click(*L(320, 56 + 30 + 9 * 28 + 11)); await pg.wait_for_timeout(300)
+        await pg.screenshot(path="/home/claude/shots/gfx_classic.png")
+        await pg.reload(); await pg.wait_for_function("window.__fairway.view", timeout=30000); await pg.wait_for_timeout(500)
+        print("after reload:", await pg.evaluate("[localStorage.getItem('fw386-gfx'), __fairway.view.width]"))
+        await pg.mouse.click(*L(403, 460)); await pg.wait_for_timeout(200); await pg.mouse.click(*L(320, 56 + 30 + 6 * 28 + 11)); await pg.wait_for_timeout(600)
+        print("back to enhanced:", await pg.evaluate("[localStorage.getItem('fw386-gfx'), __fairway.view.width]"))
+        print("errors:", errs or "none"); await b.close()
+asyncio.run(main())

@@ -1,0 +1,233 @@
+// Game rules for one room.  The server is the referee: it simulates every
+// shot so all players see exactly the same ball flight.
+
+import { Course, TERRAIN_NAMES } from "../shared/course.js";
+import { WIND_LEVELS, GREEN_SPEEDS, cleanSettings, DEFAULT_SETTINGS, mulligansLeft } from "../shared/settings.js";
+import { simulateShot, shotToWire, MPH, CLUBS, DEVASTATOR, DRIVER } from "../shared/physics.js";
+
+export const MAX_STROKES = 10;
+
+// How much a mistimed third click hurts.  window = % of the meter around the
+// snap line that still counts as perfect; mult scales the hook/slice.
+export const DIFFICULTY = {
+  wuss: { label: "Wuss", window: 2.5, mult: 0.35 },
+  normal: { label: "Normal", window: 1.0, mult: 1.0 },
+  bigdawwg: { label: "Big Dawwg", window: 0.5, mult: 1.8 },
+};
+export const MAX_POWER = 1.2;
+
+// Turn the raw snap-line miss (in % of the meter, >0 early = hook) into the
+// hook/slice the physics uses.  Swinging past 100% makes misses worse:
+// at 120% a miss curves twice as much.
+export function effectiveAccuracy(raw, power, difficulty) {
+  const d = DIFFICULTY[difficulty] || DIFFICULTY.normal;
+  let e = Math.sign(raw) * Math.max(0, Math.abs(raw) - d.window) * d.mult;
+  if (power > 1) e *= 1 + (power - 1) * 5;
+  return Math.max(-45, Math.min(45, e));
+}
+
+export function scoreName(strokes, par) {
+  if (strokes === 1) return "Hole in one!";
+  const d = strokes - par;
+  return { "-3": "Albatross!", "-2": "Eagle!", "-1": "Birdie!", "0": "Par", "1": "Bogey",
+           "2": "Double bogey", "3": "Triple bogey" }[String(d)] || (d > 0 ? `+${d}` : `${d}`);
+}
+
+export class Game {
+  constructor() {
+    this.players = [];
+    this.course = null;
+    this.courseFile = null;
+    this.phase = "lobby";
+    this.holeIdx = 0;
+    this.turn = null;
+    this.wind = [0, 0];
+    this.windMph = 0;
+    this.settings = { ...DEFAULT_SETTINGS };
+    this.honors = [];
+    this.pins = [];
+    this.rand = Math.random;
+    this.condSeed = null;   // tournaments: same pins and wind on each hole for everyone
+    this.lastShot = null;   // what a mulligan would undo
+  }
+
+  // pins and wind: random, or fixed per hole when a tournament seed is set
+  condRand() {
+    if (this.condSeed === null) return this.rand;
+    let a = (this.condSeed + this.holeIdx * 7919) >>> 0;
+    return () => {   // mulberry32
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  addPlayers(clientId, names, difficulty = "normal") {
+    if (!DIFFICULTY[difficulty]) difficulty = "normal";
+    const ids = [];
+    for (let n of names) {
+      n = String(n || "Player").trim().slice(0, 14) || "Player";
+      if (this.players.length >= 8) break;
+      const id = this.players.length;
+      this.players.push({ id, name: n, client: clientId, scores: [], strokes: 0, ball: null,
+                          holed: false, lie: null, connected: true, pickedUp: false, difficulty,
+                          devastator: false, devastatorNext: false });
+      ids.push(id);
+    }
+    return ids;
+  }
+
+  removeClient(clientId) {  // lobby only
+    this.players = this.players.filter(p => p.client !== clientId);
+    this.players.forEach((p, i) => { p.id = i; });
+  }
+
+  setConnected(clientId, on) {
+    for (const p of this.players) if (p.client === clientId) p.connected = on;
+  }
+
+  async start(courseSpec, courseFile, settings = DEFAULT_SETTINGS) {
+    this.settings = cleanSettings(settings);
+    this.course = new Course(courseSpec, { colors: false });
+    await this.course.prepare();
+    this.courseFile = courseFile;
+    this.holeIdx = 0;
+    for (const p of this.players) { p.scores = []; p.devastator = p.devastatorNext = false; p.mulligans = 0; }
+    this.honors = this.players.map(p => p.id);
+    this.beginHole();
+  }
+
+  get hole() { return this.course.hole(this.holeIdx); }
+
+  beginHole() {
+    const h = this.hole;
+    const cr = this.condRand();
+    h.pin = h.pins[Math.floor(cr() * h.pins.length)];
+    h.greenMu = GREEN_SPEEDS[this.settings.greens].mu;
+    const choices = WIND_LEVELS[this.settings.wind].mph;
+    this.windMph = choices[Math.floor(cr() * choices.length)];
+    const dir = cr() * 2 * Math.PI, w = this.windMph * MPH;
+    this.lastShot = null;
+    this.wind = [Math.sin(dir) * w, Math.cos(dir) * w];
+    for (const p of this.players) {
+      p.ball = h.tee.slice();
+      p.strokes = 0;
+      p.holed = false;
+      p.pickedUp = false;
+      p.lie = h.terrainAt(...h.tee);
+      p.mullHole = 0;
+      p.devastator = p.devastatorNext;   // earned with a birdie on the previous hole
+      p.devastatorNext = false;
+    }
+    this.phase = "playing";
+    this.advanceTurn();
+  }
+
+  dist(p) { const [px, py] = this.hole.pin; return Math.hypot(p.ball[0] - px, p.ball[1] - py); }
+
+  advanceTurn() {
+    const left = this.players.filter(p => !p.holed);
+    if (!left.length) { this.finishHole(); return; }
+    const onTee = left.filter(p => p.strokes === 0);
+    if (onTee.length) {
+      const order = new Map(this.honors.map((id, i) => [id, i]));
+      onTee.sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99));
+      this.turn = onTee[0].id;
+    } else {
+      left.sort((a, b) => this.dist(b) - this.dist(a));
+      this.turn = left[0].id;
+    }
+  }
+
+  finishHole() {
+    this.turn = null;
+    for (const p of this.players) {
+      p.scores.push(p.strokes);
+      p.devastatorNext = !p.pickedUp && p.strokes < this.hole.par;   // birdie or better
+    }
+    const prev = new Map(this.honors.map((id, i) => [id, i]));
+    this.honors = this.players.slice()
+      .sort((a, b) => (a.scores.at(-1) - b.scores.at(-1)) || (prev.get(a.id) - prev.get(b.id)))
+      .map(p => p.id);
+    this.phase = this.holeIdx >= this.course.length - 1 ? "round_done" : "hole_done";
+  }
+
+  nextHole() {
+    if (this.phase !== "hole_done") return false;
+    this.holeIdx++;
+    this.beginHole();
+    return true;
+  }
+
+  // A player who is away picks up so everyone else can keep playing.
+  pickUp(pid) {
+    const p = this.players[pid];
+    if (!p || p.holed || this.phase !== "playing") return false;
+    p.holed = true;
+    p.pickedUp = true;
+    p.strokes = Math.max(p.strokes, this.hole.par + 2);
+    if (this.turn === pid) this.advanceTurn();
+    return true;
+  }
+
+  shot(pid, club, yaw, power, accuracy) {
+    if (this.phase !== "playing" || pid !== this.turn) return null;
+    const p = this.players[pid], h = this.hole;
+    club = Math.max(0, Math.min(CLUBS.length - 1, club | 0));
+    if (club === DEVASTATOR && !p.devastator) club = DRIVER;
+    power = Math.max(0, Math.min(MAX_POWER, Number(power) || 0));
+    const rawAcc = Math.max(-25, Math.min(25, Number(accuracy) || 0));
+    accuracy = effectiveAccuracy(rawAcc, power, p.difficulty);
+    yaw = Number(yaw) || 0;
+    this.lastShot = { pid, ball: p.ball.slice(), lie: p.lie, strokes: p.strokes };
+    const res = simulateShot(h, p.ball.slice(), yaw, club, power, accuracy, this.wind,
+                             Math.floor(this.rand() * 2 ** 30));
+    p.strokes += 1 + res.penalty;
+    p.ball = res.end.slice();
+    p.lie = res.lie;
+    let msg = null;
+    if (res.outcome === "holed") { p.holed = true; msg = scoreName(p.strokes, h.par); }
+    else if (p.strokes >= MAX_STROKES) { p.holed = true; p.pickedUp = true; p.strokes = MAX_STROKES; msg = "Picked up"; }
+    const out = { pid, club, power, accuracy, rawAccuracy: rawAcc, yaw, result: shotToWire(res), scoreMsg: msg,
+                  lieName: res.lie !== null && res.lie !== undefined ? TERRAIN_NAMES[res.lie] : "",
+                  toPin: Math.round(this.dist(p) * 10) / 10 };
+    this.advanceTurn();
+    return out;
+  }
+
+  // Can this player take back the shot they just hit?
+  canMulligan(pid) {
+    const p = this.players[pid], ls = this.lastShot;
+    return !!(p && ls && ls.pid === pid && this.phase === "playing" && !p.holed &&
+              mulligansLeft(this.settings, p.mullHole || 0, p.mulligans || 0) > 0);
+  }
+
+  mulligan(pid) {
+    if (!this.canMulligan(pid)) return false;
+    const p = this.players[pid], ls = this.lastShot;
+    p.ball = ls.ball; p.lie = ls.lie; p.strokes = ls.strokes;
+    p.mullHole = (p.mullHole || 0) + 1;
+    p.mulligans = (p.mulligans || 0) + 1;
+    this.turn = pid;
+    this.lastShot = null;
+    return true;
+  }
+
+  snapshot() {
+    const h = this.course ? this.hole : null;
+    return {
+      phase: this.phase, hole: this.holeIdx, pin: h ? h.pin : null, turn: this.turn,
+      wind: this.wind.map(v => Math.round(v * 1000) / 1000), windMph: this.windMph, settings: this.settings,
+      mulliganFor: this.lastShot && this.canMulligan(this.lastShot.pid) ? this.lastShot.pid : null,
+      players: this.players.map(p => ({ id: p.id, name: p.name, client: p.client, scores: p.scores,
+        strokes: p.strokes, ball: p.ball, holed: p.holed, lie: p.lie, connected: p.connected, pickedUp: p.pickedUp,
+        difficulty: p.difficulty, devastator: p.devastator, devastatorNext: p.devastatorNext,
+        mulligans: p.mulligans || 0, mullHole: p.mullHole || 0 })),
+      pars: this.course ? this.course.pars() : [],
+      courseName: this.course ? this.course.name : "",
+      courseFile: this.courseFile,
+    };
+  }
+}
