@@ -53,7 +53,8 @@ function meterSpeed(club) {
   return 1 - 0.8 * Math.max(0, club - 1) / 13;
 }
 class Swing {
-  static BACK = 85; static DOWN = 150; static MAX = 120; static MIN = -15;
+  // the meter moves at one speed both ways: back after the first click, down after the second
+  static BACK = 85; static DOWN = 85; static MAX = 120; static MIN = -15;
   constructor() { this.reset(); }
   reset() { this.state = "idle"; this.pos = 0; this.power = null; this.acc = null; }
   click() {
@@ -67,7 +68,7 @@ class Swing {
       this.pos += Swing.BACK * dt;
       if (this.pos >= Swing.MAX) { this.pos = this.power = Swing.MAX; this.state = "down"; }
     } else if (this.state === "down") {
-      this.pos -= Swing.DOWN * (1 + Math.max(0, (this.power || 0) - 100) / 40) * dt;
+      this.pos -= Swing.DOWN * dt;
       if (this.pos <= Swing.MIN) { this.pos = this.acc = Swing.MIN; this.state = "done"; }
     }
   }
