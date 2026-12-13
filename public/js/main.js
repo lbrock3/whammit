@@ -45,6 +45,13 @@ function depthAt(sx, sy) {
 }
 
 // ------------------------------------------------------------ swing meter
+// The meter runs at the driver's speed for the Devastator and driver and slows a
+// little with each shorter club (3% per club), down to 64% for the lob wedge.
+// Putters swing slowest.
+function meterSpeed(club) {
+  if (isPutter(club)) return 0.6;
+  return 1 - 0.03 * Math.max(0, club - 1);
+}
 class Swing {
   static BACK = 85; static DOWN = 150; static MAX = 120; static MIN = -15;
   constructor() { this.reset(); }
@@ -54,7 +61,8 @@ class Swing {
     else if (this.state === "back") { this.power = this.pos; this.state = "down"; }
     else if (this.state === "down") { this.acc = this.pos; this.state = "done"; }
   }
-  update(dt) {
+  update(dt, speed = 1) {
+    dt *= speed;
     if (this.state === "back") {
       this.pos += Swing.BACK * dt;
       if (this.pos >= Swing.MAX) { this.pos = this.power = Swing.MAX; this.state = "down"; }
@@ -735,7 +743,7 @@ function update(dt) {
   if (S.devBanner && !S.banner) { S.devBanner[1] -= dt; if (S.devBanner[1] <= 0) S.devBanner = null; }
   if (S.mapTimer > 0) { S.mapTimer -= dt; if (S.mapTimer <= 0) S.showMap = false; }
   const prev = S.swing.state;
-  S.swing.update(dt);
+  S.swing.update(dt, meterSpeed(S.club));
   if (S.swing.state === "done" && !S.shotFired && S.state && S.myPids.has(S.state.turn)) {
     if (prev === "down" && S.swing.acc === Swing.MIN) play("whoosh");
     fireShot();
