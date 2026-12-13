@@ -1,7 +1,7 @@
 // Just Tap It In browser client.
 import { Course, GREEN, FRINGE, SAND, TERRAIN_NAMES, BASE_COLORS } from "/shared/course.js";
 import { CLUBS, PUTTER, DEVASTATOR, SURFACE, suggestClub, suggestPutter, isPutter, putterReach } from "/shared/physics.js";
-import { WIND_LEVELS, GREEN_SPEEDS, MULLIGAN_RULES, cleanSettings, describeSettings, mulligansLeft } from "/shared/settings.js";
+import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, MULLIGAN_RULES, cleanSettings, describeSettings, mulligansLeft } from "/shared/settings.js";
 import { findPuttLine } from "/shared/puttline.js";
 const DEV_RED = "#e01818";
 import { Renderer, Camera, shotCamera, renderOverhead, contourColor, CONTOUR_STOPS } from "./render.js";
@@ -179,14 +179,16 @@ $("lobby-wind").innerHTML = Object.entries(WIND_LEVELS).map(([k, v]) =>
   `<option value="${k}">${v.label}${v.mph.length > 1 ? ` (${Math.min(...v.mph)}–${Math.max(...v.mph)} mph)` : ""}</option>`).join("");
 $("lobby-greens").innerHTML = Object.entries(GREEN_SPEEDS).map(([k, v]) =>
   `<option value="${k}">${v.label} (stimp ${v.stimp})</option>`).join("");
+$("lobby-firm").innerHTML = Object.entries(GREEN_FIRMNESS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
 function sendSettings() {
-  const s = cleanSettings({ wind: $("lobby-wind").value, greens: $("lobby-greens").value, mulligans: $("lobby-mull").value });
+  const s = cleanSettings({ wind: $("lobby-wind").value, greens: $("lobby-greens").value, firmness: $("lobby-firm").value, mulligans: $("lobby-mull").value });
   localStorage.setItem("fw386-conditions", JSON.stringify(s));
   S.socket.emit("settings", s);
 }
 $("lobby-mull").innerHTML = Object.entries(MULLIGAN_RULES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
 $("lobby-wind").onchange = sendSettings;
 $("lobby-greens").onchange = sendSettings;
+$("lobby-firm").onchange = sendSettings;
 $("lobby-mull").onchange = sendSettings;
 $("course").onchange = () => { S.menuBg = null; loadMenuBackground(); };
 
@@ -309,7 +311,7 @@ function showLobby(info) {
   const canSet = S.isHost && !tour;
   $("lobby-settings-wrap").classList.toggle("hidden", !canSet);
   $("lobby-course-wrap").classList.toggle("hidden", !canSet);
-  if (canSet) { $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-mull").value = conds.mulligans; }
+  if (canSet) { $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-firm").value = conds.firmness; $("lobby-mull").value = conds.mulligans; }
   $("lobby-course-name").textContent = canSet ? (conds.mulligans !== "off" ? "Rounds with mulligans are just for fun. For an official card, play a tournament round." : "")
     : `Course: ${info.courseName} \u00B7 ${describeSettings(conds)}`;
   $("lobby-tour").classList.toggle("hidden", !tour);
@@ -424,7 +426,7 @@ async function applyState(st) {
     // build the next hole in the background so it's ready
     if (st.hole + 1 < S.course.length) setTimeout(() => S.course.hole(st.hole + 1), 1500);
   }
-  if (S.hole) S.hole.greenMu = GREEN_SPEEDS[cleanSettings(st.settings).greens].mu;
+  if (S.hole) { S.hole.greenMu = GREEN_SPEEDS[cleanSettings(st.settings).greens].mu; S.hole.greenGive = GREEN_FIRMNESS[cleanSettings(st.settings).firmness].give; }
 
   S.hole.pin = st.pin;
   if (st.phase === "playing" && st.turn !== null) {
@@ -1037,8 +1039,12 @@ function drawInfoStack() {
   else {
     const name = CLUBS[club][0];
     let m = (SURFACE[lie] || SURFACE[0])[3];
-    if (lie === SAND && (name === "S Wedge" || name === "L Wedge")) m = 0.85;
-    effect = m >= 0.999 ? "Clean lie, full distance" : `About ${Math.round((1 - m) * 100)}% less distance`;
+    const explode = lie === SAND && (name === "S Wedge" || name === "L Wedge");
+    if (explode) m = 0.85;
+    const less = `about ${Math.round((1 - m) * 100)}% shorter`;
+    effect = m >= 0.999 ? "Clean lie, full distance and spin"
+      : explode ? `Explosion shot, ${less}`
+      : (SURFACE[lie] || SURFACE[0])[0] < 0.9 ? `Less spin: ${less}, runs out` : `About ${Math.round((1 - m) * 100)}% less distance`;
   }
   text(lie !== null ? TERRAIN_NAMES[lie] : "-", x + 28, yLie + 4, WHITE, FONT(9.5));
   text(effect, x + 28, yLie + 15, SUB, FONT(7, false));
@@ -1458,7 +1464,8 @@ const tourKeys = () => { try { return JSON.parse(localStorage.getItem(TOUR_KEYS)
 const DIFF_NAMES = { any: "each player picks", wuss: "Wuss", normal: "Normal", bigdawwg: "Big Dawwg" };
 $("tour-wind").innerHTML = $("lobby-wind").innerHTML;
 $("tour-greens").innerHTML = $("lobby-greens").innerHTML;
-{ const c = savedSettings(); $("tour-wind").value = c.wind; $("tour-greens").value = c.greens; }
+$("tour-firm").innerHTML = $("lobby-firm").innerHTML;
+{ const c = savedSettings(); $("tour-wind").value = c.wind; $("tour-greens").value = c.greens; $("tour-firm").value = c.firmness; }
 
 function showTourScreen() {
   S.mode = "title";
@@ -1532,7 +1539,7 @@ $("btn-tour-open").onclick = () => {
 };
 $("tour-code").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btn-tour-open").click(); });
 $("btn-tour-create").onclick = () => {
-  const settings = { wind: $("tour-wind").value, greens: $("tour-greens").value };
+  const settings = { wind: $("tour-wind").value, greens: $("tour-greens").value, firmness: $("tour-firm").value };
   connect().emit("t-create", { name: $("tour-name").value, course: $("tour-course").value, settings, difficulty: $("tour-diff").value }, (r) => {
     if (!r.ok) { $("tour-msg").textContent = r.error; return; }
     localStorage.setItem(TOUR_KEYS, JSON.stringify({ ...tourKeys(), [r.tournament.code]: r.hostKey }));

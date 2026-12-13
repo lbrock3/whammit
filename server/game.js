@@ -2,7 +2,7 @@
 // shot so all players see exactly the same ball flight.
 
 import { Course, TERRAIN_NAMES } from "../shared/course.js";
-import { WIND_LEVELS, GREEN_SPEEDS, cleanSettings, DEFAULT_SETTINGS, mulligansLeft } from "../shared/settings.js";
+import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, cleanSettings, DEFAULT_SETTINGS, mulligansLeft } from "../shared/settings.js";
 import { simulateShot, shotToWire, MPH, CLUBS, DEVASTATOR, DRIVER } from "../shared/physics.js";
 
 export const MAX_STROKES = 10;
@@ -106,6 +106,7 @@ export class Game {
     const cr = this.condRand();
     h.pin = h.pins[Math.floor(cr() * h.pins.length)];
     h.greenMu = GREEN_SPEEDS[this.settings.greens].mu;
+    h.greenGive = GREEN_FIRMNESS[cleanSettings(this.settings).firmness].give;
     const choices = WIND_LEVELS[this.settings.wind].mph;
     this.windMph = choices[Math.floor(cr() * choices.length)];
     const dir = cr() * 2 * Math.PI, w = this.windMph * MPH;

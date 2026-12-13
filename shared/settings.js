@@ -19,6 +19,15 @@ export const GREEN_SPEEDS = {
   tournament: { label: "Tournament", stimp: 14, mu: 0.039 },
 };
 
+// Green firmness (like Links' green hardness): how much the green gives when a
+// ball lands.  Soft greens hold shots and let wedges spin back; firm ones make
+// long irons release.  give scales the turf's give in the bounce model.
+export const GREEN_FIRMNESS = {
+  soft:   { label: "Soft",   give: 1.25 },
+  medium: { label: "Medium", give: 1.0 },
+  firm:   { label: "Firm",   give: 0.75 },
+};
+
 // Mulligans: replay your last shot as if it never happened.
 // perHole / perRound = how many each player gets (Infinity = no limit).
 export const MULLIGAN_RULES = {
@@ -28,16 +37,17 @@ export const MULLIGAN_RULES = {
   unlimited: { label: "Unlimited",    perHole: Infinity, perRound: Infinity },
 };
 
-export const DEFAULT_SETTINGS = { wind: "normal", greens: "medium", mulligans: "off" };
+export const DEFAULT_SETTINGS = { wind: "normal", greens: "medium", firmness: "medium", mulligans: "off" };
 
 export function cleanSettings(s = {}) {
   s = s || {};
   return { wind: WIND_LEVELS[s.wind] ? s.wind : DEFAULT_SETTINGS.wind,
            greens: GREEN_SPEEDS[s.greens] ? s.greens : DEFAULT_SETTINGS.greens,
+           firmness: GREEN_FIRMNESS[s.firmness] ? s.firmness : DEFAULT_SETTINGS.firmness,
            mulligans: MULLIGAN_RULES[s.mulligans] ? s.mulligans : DEFAULT_SETTINGS.mulligans };
 }
 export const describeSettings = (s, withMulligans = true) =>
-  `Wind: ${WIND_LEVELS[s.wind].label} \u00B7 Greens: ${GREEN_SPEEDS[s.greens].label} (stimp ${GREEN_SPEEDS[s.greens].stimp})` +
+  `Wind: ${WIND_LEVELS[s.wind].label} \u00B7 Greens: ${GREEN_SPEEDS[s.greens].label} (stimp ${GREEN_SPEEDS[s.greens].stimp}), ${GREEN_FIRMNESS[s.firmness || "medium"].label.toLowerCase()}` +
   (withMulligans ? ` \u00B7 Mulligans: ${s.mulligans === "off" ? "none" : MULLIGAN_RULES[s.mulligans].label.toLowerCase()}` : "");
 
 // Mulligans a player has left on this hole, given what they've used.

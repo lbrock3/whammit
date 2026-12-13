@@ -1,100 +1,174 @@
 // Ball flight, bounce and roll (yards, seconds).  Runs on the server, which
 // is the single source of truth for every shot; the browser only uses the
 // club table to suggest clubs.
+//
+// The model follows what Links 2001 set out to do: a real golf ball, not a
+// parabola.
+//  * Flight: drag and lift from the ball's speed and spin (Magnus effect),
+//    spin that decays in the air, and a spin axis that tilts when the face
+//    is open or closed, so hooks and slices curve the way real ones do and
+//    react to the wind.  The coefficients are fitted to TrackMan PGA Tour
+//    averages (carry, apex and landing angle, driver through wedge): see
+//    tools/fit_aero.mjs.
+//  * Landing: Penner's model of a spinning ball hitting turf (a rigid bounce
+//    against a surface tilted toward the ball by the turf's give), so a
+//    driver lands and runs, a 7 iron hops and checks, and a high-spinning
+//    wedge can bite and spin back on a firm green.
+//  * Roll: a sliding phase (friction turns backspin into roll, or the ball
+//    spins back) followed by rolling resistance set by the turf; greens use
+//    the stimpmeter.  Slopes pull the ball the whole way.
 
 import { ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, makeRng } from "./course.js";
 
-export const G = 10.73;
-const KD = 0.0043, KL = 0.0021, KS = 0.0016, DT = 1 / 90;
-export const CUP_R = 0.059;
-export const MPH = 0.4889;
+export const G = 10.73;                 // yd/s^2
+const DT = 1 / 90;                      // output sample spacing (s)
+const SUB = 2;                          // integration sub-steps per sample
+export const CUP_R = 0.059;             // yd (4.25 in cup)
+export const MPH = 0.4889;              // yd/s per mph
+const YD = 0.9144;                      // m per yd
+const BALL_R = 0.021335 / YD;           // ball radius in yd
+const MPS_TO_RPM = 60 / (2 * Math.PI);
 
-// name, carry (yd), launch (deg), spin/lift factor
+// Aerodynamics (SI inside), fitted to tour data by tools/fit_aero.mjs.
+//  Cd = CD0 + CD1*S + CDV*max(0, 1 - v/75 m/s)   (drag rises as the ball slows)
+//  Cl = CLA*S / (CLB + S)                        (lift saturates at high spin)
+//  S  = r*omega / v (spin ratio), spin decays exp(-t/TAU)
+const RHO = 1.194, MASS = 0.04593, AREA = Math.PI * 0.021335 ** 2;
+const KAERO = 0.5 * RHO * AREA / MASS * YD;     // per yard of travel, so accel in yd/s^2 = KAERO*Cd*v_yd^2
+const CD0 = 0.151, CD1 = 0.1448, CDV = 0.2847, CLA = 0.4805, CLB = 0.1869, TAU = 35.75;
+
+// name, carry (yd), launch (deg), spin at full swing (rpm), spin loft (deg, sets how much a face error tilts the spin axis)
+// Launch and spin follow TrackMan PGA Tour averages; carries are the game's own (a little shorter than the tour).
 // The Devastator is a bonus driver, unlocked for one hole by a birdie or better.
 export const CLUBS = [
-  ["Devastator", 300, 10.5, 0.9],
-  ["Driver", 250, 11.0, 0.95], ["3 Wood", 228, 12.5, 1.05], ["5 Wood", 212, 14.0, 1.10],
-  ["3 Iron", 198, 15.5, 1.15], ["4 Iron", 188, 17.0, 1.20], ["5 Iron", 178, 19.0, 1.26],
-  ["6 Iron", 167, 21.0, 1.32], ["7 Iron", 156, 24.0, 1.40], ["8 Iron", 145, 27.5, 1.48],
-  ["9 Iron", 133, 31.0, 1.56], ["P Wedge", 120, 35.0, 1.64], ["S Wedge", 95, 42.0, 1.72],
-  ["L Wedge", 75, 48.0, 1.78],
+  ["Devastator", 300, 10.5, 2300, 12],
+  ["Driver", 250, 11.0, 2700, 14], ["3 Wood", 228, 10.0, 3650, 17], ["5 Wood", 212, 10.5, 4350, 20],
+  ["3 Iron", 198, 11.0, 4630, 22], ["4 Iron", 188, 12.0, 4840, 24], ["5 Iron", 178, 13.0, 5360, 27],
+  ["6 Iron", 167, 14.5, 6230, 30], ["7 Iron", 156, 16.5, 7100, 33], ["8 Iron", 145, 18.5, 8000, 36],
+  ["9 Iron", 133, 21.0, 8650, 39], ["P Wedge", 120, 24.5, 9300, 42], ["S Wedge", 95, 29.0, 10000, 48],
+  ["L Wedge", 75, 33.0, 10400, 53],
   // three putters: a full stroke rolls 7, 15 or 30 yards (21, 45 or 90 ft) on a flat green
-  ["Short putter", 7, 0, 0], ["Mid putter", 15, 0, 0], ["Long putter", 30, 0, 0],
+  ["Short putter", 7, 0, 0, 0], ["Mid putter", 15, 0, 0, 0], ["Long putter", 30, 0, 0, 0],
 ];
 export const FIRST_PUTTER = CLUBS.length - 3;
 export const PUTTER = CLUBS.length - 1;            // the long putter
 export const isPutter = (c) => c >= FIRST_PUTTER;
-// the shortest putter that still reaches comfortably
 // Putters are rated on a medium (stimp 10) green; hole.greenMu holds the speed in play.
 export const BASE_GREEN_MU = 0.055;
 export const greenMu = (hole) => (hole && hole.greenMu) || BASE_GREEN_MU;
 export const putterReach = (club, hole) => CLUBS[club][1] * BASE_GREEN_MU / greenMu(hole);
+// the shortest putter that still reaches comfortably
 export function suggestPutter(dist, hole = null) {
   for (let i = FIRST_PUTTER; i < CLUBS.length; i++) if (putterReach(i, hole) * 0.85 >= dist) return i;
   return PUTTER;
 }
 export const DEVASTATOR = 0, DRIVER = 1;
 
-// terrain -> [restitution, tangential keep, rolling friction, lie distance multiplier]
+// Lies: [spin multiplier, launch change (deg), random spread, ball-speed multiplier].
+// The HUD reads slot 3 as the distance multiplier.  Out of the rough, grass gets between
+// face and ball: less spin, so the ball comes out as a "flyer" and runs.
 export const SURFACE = {
-  [TEE]: [0.34, 0.55, 0.17, 1.00], [FAIRWAY]: [0.32, 0.55, 0.17, 1.00], [FRINGE]: [0.26, 0.48, 0.09, 0.97],
-  [GREEN]: [0.22, 0.50, 0.055, 1.00], [ROUGH]: [0.18, 0.40, 0.32, 0.86], [STRAW]: [0.20, 0.45, 0.36, 0.80],
-  [SAND]: [0.04, 0.10, 0.90, 0.68],
+  [TEE]: [1.00, 0, 0.010, 1.00], [FAIRWAY]: [1.00, 0, 0.012, 1.00], [FRINGE]: [0.90, 0, 0.012, 0.97],
+  [GREEN]: [1.00, 0, 0.012, 1.00], [ROUGH]: [0.75, 1.5, 0.04, 0.86], [STRAW]: [0.75, 1.0, 0.06, 0.80],
+  [SAND]: [0.70, 2.0, 0.05, 0.68],
 };
-const surf = (t) => SURFACE[t] || SURFACE[ROUGH];
+const lieOf = (t) => SURFACE[t] || SURFACE[ROUGH];
 
-function fly(v0, launchDeg, spin, aim = [0, 1], side = 0, wind = [0, 0], z0 = 0, ground = null, record = false) {
+// Turf, per surface: Penner contact-angle scale (give), restitution scale, sliding friction,
+// rolling resistance (fraction of g).  Greens take their rolling resistance from the stimp.
+export const TURF = {
+  [GREEN]:   { give: 1.35, rest: 1.00, slide: 0.32, roll: null },
+  [FRINGE]:  { give: 1.45, rest: 0.90, slide: 0.36, roll: 0.12 },
+  [FAIRWAY]: { give: 1.25, rest: 0.95, slide: 0.32, roll: 0.085 },
+  [TEE]:     { give: 1.25, rest: 0.95, slide: 0.32, roll: 0.085 },
+  [ROUGH]:   { give: 1.90, rest: 0.55, slide: 0.60, roll: 0.30 },
+  [STRAW]:   { give: 1.60, rest: 0.60, slide: 0.55, roll: 0.32 },
+  [SAND]:    { give: 3.20, rest: 0.15, slide: 0.90, roll: 0.95 },
+};
+const turfOf = (t) => TURF[t] || TURF[ROUGH];
+// Green firmness (host setting) scales how much the green gives: soft greens hold, firm ones release.
+export const greenGive = (hole) => (hole && hole.greenGive) || 1;
+
+// ------------------------------------------------------------ flight
+
+// v0 (yd/s), launch (deg), spin (rpm), aim = unit vector of start direction,
+// tilt = spin-axis tilt (rad, + curves right), wind (yd/s).
+function fly(v0, launchDeg, rpm, aim = [0, 1], tilt = 0, wind = [0, 0], z0 = 0, ground = null, record = false) {
   const la = launchDeg * Math.PI / 180;
   const [ax, ay] = aim;
   let vx = v0 * Math.cos(la) * ax, vy = v0 * Math.cos(la) * ay, vz = v0 * Math.sin(la);
   let x = 0, y = 0, z = z0, t = 0;
+  const w0 = rpm / MPS_TO_RPM;                              // rad/s
   const pts = record ? [[x, y, z]] : null;
   const [wx, wy] = wind;
-  while (t < 14) {
-    const rvx = vx - wx, rvy = vy - wy, rvz = vz;
-    const sp = Math.sqrt(rvx * rvx + rvy * rvy + rvz * rvz) + 1e-9;
-    const s = spin * Math.exp(-t / 7);
-    let axx = -KD * sp * rvx, ayy = -KD * sp * rvy, azz = -KD * sp * rvz - G;
-    const hv = Math.sqrt(rvx * rvx + rvy * rvy) + 1e-9;
-    const lx = -rvz * rvx / hv / sp, ly = -rvz * rvy / hv / sp, lz = hv / sp;
-    axx += KL * s * sp * sp * lx; ayy += KL * s * sp * sp * ly; azz += KL * s * sp * sp * lz;
-    if (side) {
-      const px = rvy / hv, py = -rvx / hv, d = Math.exp(-t / 9);
-      axx += KS * side * sp * sp * px * d; ayy += KS * side * sp * sp * py * d;
+  const ct = Math.cos(tilt), st = Math.sin(tilt);
+  const h = DT / SUB;
+  let apex = z0;
+  for (let n = 0; n < 14 * 90; n++) {
+    for (let s = 0; s < SUB; s++) {
+      // wind blows on a ball in the air: weaker near the ground
+      const hw = Math.min(1, Math.max(0.35, (z - z0 + 3) / 12));
+      const rvx = vx - wx * hw, rvy = vy - wy * hw, rvz = vz;
+      const v = Math.sqrt(rvx * rvx + rvy * rvy + rvz * rvz) + 1e-9;
+      const vm = v * YD;
+      const w = w0 * Math.exp(-t / TAU);
+      const S = (0.021335 * w) / vm;
+      const cd = CD0 + CD1 * S + CDV * Math.max(0, 1 - vm / 75);
+      const cl = CLA * S / (CLB + S);
+      const k = KAERO * v;                                   // times Cd*v_vec gives yd/s^2
+      // lift is perpendicular to the velocity: "up" (backspin) rotated by the spin-axis tilt
+      const hv = Math.sqrt(rvx * rvx + rvy * rvy) + 1e-9;
+      const ux = -rvz * rvx / hv / v, uy = -rvz * rvy / hv / v, uz = hv / v;   // up, normal to v
+      const rx = rvy / hv, ry = -rvx / hv;                                      // right of travel
+      const lx = ct * ux + st * rx, ly = ct * uy + st * ry, lz = ct * uz;
+      const axx = -k * cd * rvx + k * cl * v * lx;
+      const ayy = -k * cd * rvy + k * cl * v * ly;
+      const azz = -k * cd * rvz + k * cl * v * lz - G;
+      vx += axx * h; vy += ayy * h; vz += azz * h;
+      x += vx * h; y += vy * h; z += vz * h; t += h;
     }
-    vx += axx * DT; vy += ayy * DT; vz += azz * DT;
-    x += vx * DT; y += vy * DT; z += vz * DT; t += DT;
+    apex = Math.max(apex, z);
     if (record) pts.push([x, y, z]);
     const gz = ground ? ground(x, y) : 0;
     if (vz < 0 && z <= gz) {
       if (record) pts[pts.length - 1] = [x, y, gz];
-      return { pts, vel: [vx, vy, vz], end: [x, y, gz], t };
+      return { pts, vel: [vx, vy, vz], end: [x, y, gz], t, rpm: rpm * Math.exp(-t / TAU), apex: apex - z0 };
     }
   }
-  return { pts, vel: [vx, vy, vz], end: [x, y, z], t };
+  return { pts, vel: [vx, vy, vz], end: [x, y, z], t, rpm: rpm * Math.exp(-t / TAU), apex: apex - z0 };
 }
 
-// Calibrate each club so power fraction maps linearly to carry distance.
+// Each club: carry as a function of ball speed (spin scales with speed, launch stays put),
+// so the swing meter's power maps linearly onto carry.
 let TABLE = null;
 export function clubTable() {
   if (TABLE) return TABLE;
-  TABLE = CLUBS.map(([name, carry, launch, spin]) => {
+  TABLE = CLUBS.map(([name, carry, launch, rpm]) => {
     if (name.endsWith("putter")) return null;
+    // find the full-swing ball speed that carries `carry`
+    let lo = 20, hi = 140;
+    for (let i = 0; i < 40; i++) {
+      const mid = (lo + hi) / 2;
+      const { end } = fly(mid, launch, rpm);
+      if (Math.hypot(end[0], end[1]) < carry) lo = mid; else hi = mid;
+    }
+    const vFull = (lo + hi) / 2;
     const speeds = [], carries = [];
     let best = 0;
-    for (let k = 0; k < 110; k++) {
-      const v = 8 + (170 - 8) * k / 109;  // covers 120% swings with the Devastator
-      const { end } = fly(v, launch, spin);
+    for (let k = 0; k <= 70; k++) {
+      const f = 0.04 + (1.3 - 0.04) * k / 70;     // covers 120% swings
+      const v = vFull * f;
+      const { end } = fly(v, launch, rpm * f);
       best = Math.max(best, Math.hypot(end[0], end[1]));
-      speeds.push(v); carries.push(best);
+      speeds.push(f); carries.push(best);
     }
-    return { speeds, carries, carry };
+    return { speeds, carries, carry, vFull, rpm, launch };
   });
   return TABLE;
 }
 
 function interp(x, xs, ys) {
-  if (x <= xs[0]) return ys[0];
+  if (x <= xs[0]) return ys[0] * x / Math.max(xs[0], 1e-9);
   for (let i = 1; i < xs.length; i++) {
     if (x <= xs[i]) {
       const t = (x - xs[i - 1]) / ((xs[i] - xs[i - 1]) || 1e-9);
@@ -104,14 +178,15 @@ function interp(x, xs, ys) {
   return ys[ys.length - 1];
 }
 
-function speedFor(club, power) {
+// swing fraction of a full shot (ball speed and spin scale together)
+function speedFrac(club, power) {
   const { speeds, carries, carry } = clubTable()[club];
   return interp(carry * power, carries, speeds);
 }
 
 export function suggestClub(dist, lie, hasDevastator = false, hole = null) {
   if (lie === GREEN) return suggestPutter(dist, hole);
-  const mult = surf(lie)[3];
+  const mult = lieOf(lie)[3];
   let best = null;
   for (let i = 0; i < FIRST_PUTTER; i++) {
     if ((i === DRIVER || i === DEVASTATOR) && lie !== TEE) continue;
@@ -123,6 +198,20 @@ export function suggestClub(dist, lie, hasDevastator = false, hole = null) {
 
 // ------------------------------------------------------------ full shot
 
+// accuracy: the snap miss after difficulty (+ = early = hook left, - = late = slice right).
+// A miss closes or opens the face: the ball starts that way and the spin axis tilts the same way,
+// more with long clubs (little spin loft) than with wedges.
+export function launchFor(club, accuracy) {
+  const acc = Math.max(-45, Math.min(45, accuracy));
+  const face = -acc * 0.30;                         // face angle to target, deg (+ = open/right)
+  const path = -acc * 0.06;                         // club path follows a little
+  const start = (0.8 * face + 0.2 * path) * Math.PI / 180;
+  const ftp = face - path;                          // face to path, deg
+  const sl = CLUBS[club][4] || 30;
+  const tilt = Math.atan2(ftp, sl) * 1.2;           // spin-axis tilt, rad (+ = slice)
+  return { start, tilt };
+}
+
 export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed = 0) {
   const rng = makeRng(seed);
   const res = { path: [], end: null, outcome: "ok", penalty: 0, carry: 0, total: 0, lie: null, hitTree: false };
@@ -133,28 +222,32 @@ export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed
   const ax = Math.sin(yaw), ay = Math.cos(yaw);
   if (isPutter(club)) return putt(hole, start, yaw, power, accuracy, res, club);
 
-  let [name, , launch, spin] = CLUBS[club];
-  let mult = surf(lie)[3];
-  if (lie === SAND && (name === "S Wedge" || name === "L Wedge")) mult = 0.85;
-  const jitter = { [ROUGH]: 0.04, [STRAW]: 0.06, [SAND]: 0.05 }[lie] ?? 0.012;
+  const [name] = CLUBS[club];
+  const tab = clubTable()[club];
+  let [spinMult, dLaunch, jitter, mult] = lieOf(lie);
+  const explode = lie === SAND && (name === "S Wedge" || name === "L Wedge");
+  if (explode) { mult = 0.85; spinMult = 0.55; dLaunch = 4; }
   const pwr = Math.max(0.02, power * mult * (1 + rng.uniform(-jitter, jitter)));
-  if (lie === ROUGH || lie === STRAW) spin *= 0.6;
-  const v0 = speedFor(club, pwr);
+  const f = speedFrac(club, pwr);
+  const v0 = tab.vFull * f;
+  const rpm = tab.rpm * f * spinMult * (1 + rng.uniform(-0.04, 0.04));
+  const launch = tab.launch + dLaunch;
 
-  const acc = Math.max(-45, Math.min(45, accuracy));
-  const off = -acc * 0.22 * Math.PI / 180;
-  const side = -acc * 0.045 * (1.25 - Math.min(Math.max(0, club - 1), 10) * 0.06);
+  const { start: off, tilt } = launchFor(club, accuracy);
   const ca = Math.cos(off), sa = Math.sin(off);
   const aim = [ax * ca + ay * sa, -ax * sa + ay * ca];
   const ground = (x, y) => hole.inside(sx + x, sy + y) ? hole.heightAt(sx + x, sy + y) : -50;
-  const f = fly(v0, launch, spin, aim, side, wind, gz0, ground, true);
-  let path = f.pts.map(([x, y, z]) => [sx + x, sy + y, z]);
-  let vel = f.vel;
-  ({ path, vel } = treeCheck(hole, path, vel, rng, res));
+  const fl = fly(v0, launch, rpm, aim, tilt, wind, gz0, ground, true);
+  let path = fl.pts.map(([x, y, z]) => [sx + x, sy + y, z]);
+  let vel = fl.vel;
+  let hit = treeCheck(hole, path, vel, rng, res);
+  path = hit.path; vel = hit.vel;
   res.path = path;
   const [lx, ly, lz] = path[path.length - 1];
   res.carry = Math.hypot(lx - sx, ly - sy);
-  afterLanding(hole, res, [lx, ly, lz], vel, start, spin);
+  // backspin at landing, about the horizontal axis square to travel (tree hits kill it)
+  const spinIn = res.hitTree ? 0 : fl.rpm * Math.cos(tilt) / MPS_TO_RPM;
+  afterLanding(hole, res, [lx, ly, lz], vel, start, spinIn);
   return res;
 }
 
@@ -226,7 +319,57 @@ function waterDrop(hole, path, start) {
   return last;
 }
 
-function afterLanding(hole, res, land, vel, start, spin) {
+// ------------------------------------------------------------ bounce
+
+// Penner's bounce of a spinning ball on turf.  v = incoming velocity (yd/s),
+// n = surface normal, wb = backspin (rad/s, about the axis square to travel),
+// returns the outgoing velocity and backspin.
+export function penner(v, n, wb, turf, give = 1) {
+  const [vx, vy, vz] = v, [nx, ny, nz] = n;
+  const vn = vx * nx + vy * ny + vz * nz;                    // < 0 coming in
+  let tx = vx - vn * nx, ty = vy - vn * ny, tz = vz - vn * nz;
+  const vt = Math.hypot(tx, ty, tz);
+  if (vt > 1e-6) { tx /= vt; ty /= vt; tz /= vt; } else { tx = 0; ty = 1; tz = 0; }
+  // the axis square to the plane of incidence, to carry the side motion through
+  const sx = ty * nz - tz * ny, sy = tz * nx - tx * nz, sz = tx * ny - ty * nx;
+  const vs = vx * sx + vy * sy + vz * sz;
+  const speed = Math.hypot(vx, vy, vz) * YD;                 // m/s
+  const theta = Math.atan2(-vn, vt) * 180 / Math.PI;         // incidence from the surface, deg
+  // the turf gives under the ball: bounce off a surface tilted back toward it (Penner 2002)
+  const thc = Math.min(40, 15.4 * (speed / 18.6) * (theta / 44.4) * turf.give * give) * Math.PI / 180;
+  const c = Math.cos(thc), s = Math.sin(thc);
+  let ux = vt * c + vn * s;                                  // along the tilted surface
+  let uy = vn * c - vt * s;                                  // into it (< 0)
+  const sm = Math.min(speed, 20.7);
+  const e = Math.max(0.04, Math.min(0.6, (0.510 - 0.0375 * sm + 0.000903 * sm * sm) * turf.rest));
+  const mu = turf.slide;
+  const slip = ux + BALL_R * wb;                             // contact-point speed
+  const J = mu * (1 + e) * Math.abs(uy);
+  let ox, ow;
+  if (J < (2 / 7) * Math.abs(slip)) {                        // slides all the way through
+    ox = ux - J * Math.sign(slip);
+    ow = wb - 2.5 * J * Math.sign(slip) / BALL_R;
+  } else {                                                   // grips: leaves rolling
+    ox = (5 * ux - 2 * BALL_R * wb) / 7;
+    ow = -ox / BALL_R;
+  }
+  const oy = -e * uy;
+  // back to the real surface
+  const outT = ox * c - oy * s, outN = ox * s + oy * c;
+  const keepSide = 0.7;
+  return {
+    v: [outT * tx + outN * nx + vs * keepSide * sx, outT * ty + outN * ny + vs * keepSide * sy, outT * tz + outN * nz + vs * keepSide * sz],
+    wb: ow,
+  };
+}
+
+function normalAt(hole, x, y) {
+  const [gx, gy] = hole.gradientAt(x, y);
+  const nl = Math.sqrt(gx * gx + gy * gy + 1);
+  return [-gx / nl, -gy / nl, 1 / nl];
+}
+
+function afterLanding(hole, res, land, vel, start, wb) {
   let [x, y, z] = land;
   if (checkHazard(hole, res, x, y, start)) { res.total = res.carry; return; }
   let [vx, vy, vz] = vel;
@@ -236,18 +379,14 @@ function afterLanding(hole, res, land, vel, start, spin) {
     res.path.push([px, py, hole.heightAt(px, py) - 0.1]);
     res.total = res.carry; return;
   }
-  let bounces = 0;
-  for (;;) {
-    const [e, keep] = surf(hole.terrainAt(x, y));
-    const [gx, gy] = hole.gradientAt(x, y);
-    const nl = Math.sqrt(gx * gx + gy * gy + 1);
-    const nx = -gx / nl, ny = -gy / nl, nz = 1 / nl;
-    const vn = vx * nx + vy * ny + vz * nz;
-    const tvx = vx - vn * nx, tvy = vy - vn * ny, tvz = vz - vn * nz;
-    const bite = bounces === 0 ? keep * (1 - 0.55 * Math.pow(spin / 1.8, 1.5)) : keep;
-    vx = tvx * bite - vn * e * nx; vy = tvy * bite - vn * e * ny; vz = tvz * bite - vn * e * nz;
-    bounces++;
-    if (vz < 1.2 || bounces > 6) break;
+  for (let bounces = 0; ; bounces++) {
+    const ter = hole.terrainAt(x, y);
+    const turf = turfOf(ter);
+    const n = normalAt(hole, x, y);
+    const out = penner([vx, vy, vz], n, wb, turf, ter === GREEN ? greenGive(hole) : 1);
+    [vx, vy, vz] = out.v; wb = out.wb;
+    const vnOut = vx * n[0] + vy * n[1] + vz * n[2];
+    if (vnOut < 0.9 || bounces > 8) break;                    // too small a hop to leave the turf
     for (let k = 0; k < 2000; k++) {
       vz -= G * DT; x += vx * DT; y += vy * DT; z += vz * DT;
       if (!hole.inside(x, y)) {
@@ -261,13 +400,23 @@ function afterLanding(hole, res, land, vel, start, spin) {
       res.path.push([x, y, z]);
     }
     if (checkHazard(hole, res, x, y, start)) { res.total = Math.hypot(x - start[0], y - start[1]); return; }
+    if (ter === SAND && hole.terrainAt(x, y) === SAND && bounces >= 0) { vx *= 0.3; vy *= 0.3; vz = 0; break; }
   }
-  roll(hole, res, x, y, vx, vy, start);
+  // spin vector for the ground phase: backspin about the horizontal axis square to travel
+  const hs = Math.hypot(vx, vy) + 1e-9;
+  roll(hole, res, x, y, vx, vy, start, wb * vy / hs, -wb * vx / hs);
 }
 
-function roll(hole, res, x, y, vx, vy, start) {
+// ------------------------------------------------------------ ground
+
+// The ball on the ground.  (wx, wy) = horizontal spin (rad/s); the contact point slides at
+// v + w x (-R z).  While it slides, friction trades speed for spin (or spins it back); once it
+// rolls, rolling resistance and the slope take over.
+function roll(hole, res, x, y, vx, vy, start, wx = null, wy = null) {
   const [px, py] = hole.pin;
+  if (wx === null) { wx = -vy / BALL_R; wy = vx / BALL_R; }   // a putt: rolling from the start
   let t = 0, step = 0;
+  let rolling = false;
   while (t < 40) {
     const ter = hole.terrainAt(x, y);
     if (ter === null || ter === WATER) {
@@ -276,31 +425,51 @@ function roll(hole, res, x, y, vx, vy, start) {
       res.total = Math.hypot(x - start[0], y - start[1]);
       return;
     }
-    const mu = ter === GREEN ? greenMu(hole) : surf(ter)[2];
+    const turf = turfOf(ter);
+    const mu = ter === GREEN ? greenMu(hole) : turf.roll;
     const [gx, gy] = hole.gradientAt(x, y);
-    let sp = Math.hypot(vx, vy);
-    const sax = -G * gx * 5 / 7, say = -G * gy * 5 / 7;
-    if (sp < 0.05) {
-      if (Math.hypot(sax, say) < mu * G * 1.15) break;
-      sp = 1e-6;
+    // contact-point slip
+    const ux = vx - BALL_R * wy, uy = vy + BALL_R * wx;
+    const slipSp = Math.hypot(ux, uy);
+    if (!rolling && slipSp > 0.15) {
+      // sliding: full slope pull, kinetic friction on the contact point
+      const f = turf.slide * G;
+      const ex = ux / slipSp, ey = uy / slipSp;
+      const ax = -G * gx - f * ex, ay = -G * gy - f * ey;
+      vx += ax * DT; vy += ay * DT;
+      wx += -2.5 * f * ey / BALL_R * DT;
+      wy += 2.5 * f * ex / BALL_R * DT;
+      // sliding also feels the turf drag
+      const sp = Math.hypot(vx, vy);
+      if (sp > 1e-6) { const d = Math.min(sp, mu * G * DT * 0.5); vx -= vx / sp * d; vy -= vy / sp * d; }
+    } else {
+      rolling = true;
+      let sp = Math.hypot(vx, vy);
+      const sax = -G * gx * 5 / 7, say = -G * gy * 5 / 7;
+      if (sp < 0.05) {
+        if (Math.hypot(sax, say) < mu * G * 1.15) break;
+        sp = 1e-6;
+      }
+      const fr = mu * G;
+      const ax = sax - fr * vx / Math.max(sp, 1e-6), ay = say - fr * vy / Math.max(sp, 1e-6);
+      const nvx = vx + ax * DT, nvy = vy + ay * DT;
+      if (sp > 0.05 && nvx * vx + nvy * vy < 0 && Math.hypot(sax, say) < fr) break;
+      vx = nvx; vy = nvy;
     }
-    const fr = mu * G;
-    const ax = sax - fr * vx / Math.max(sp, 1e-6), ay = say - fr * vy / Math.max(sp, 1e-6);
-    const nvx = vx + ax * DT, nvy = vy + ay * DT;
-    if (sp > 0.05 && nvx * vx + nvy * vy < 0 && Math.hypot(sax, say) < fr) break;
-    vx = nvx; vy = nvy;
     x += vx * DT; y += vy * DT; t += DT;
     const d = Math.hypot(x - px, y - py);
-    if (d < CUP_R + 0.01 && Math.hypot(vx, vy) < 2.2) {
+    const v = Math.hypot(vx, vy);
+    if (d < CUP_R + 0.01 && v < 1.75) {
       res.outcome = "holed";
       res.path.push([px, py, hole.heightAt(px, py) - 0.1]);
       res.end = hole.pin.slice();
       res.total = Math.hypot(px - start[0], py - start[1]);
       return;
     }
-    if (d < CUP_R && Math.hypot(vx, vy) < 3.2) {
+    if (d < CUP_R && v < 3.0) {                                // catches the lip
       const ang = Math.atan2(y - py, x - px);
       vx += Math.cos(ang) * 0.4; vy += Math.sin(ang) * 0.4;
+      vx *= 0.92; vy *= 0.92;
     }
     if (++step % 3 === 0) res.path.push([x, y, hole.heightAt(x, y)]);
   }
@@ -333,4 +502,15 @@ export function shotToWire(res) {
     outcome: res.outcome, penalty: res.penalty, carry: Math.round(res.carry * 10) / 10,
     total: Math.round(res.total * 10) / 10, lie: res.lie, hitTree: res.hitTree,
   };
+}
+
+// Numbers for a shot, for tests and the range: carry, apex, landing angle, spin.
+export function flightNumbers(club, power = 1, accuracy = 0, wind = [0, 0]) {
+  const tab = clubTable()[club];
+  const f = speedFrac(club, power);
+  const { start, tilt } = launchFor(club, accuracy);
+  const fl = fly(tab.vFull * f, tab.launch, tab.rpm * f, [Math.sin(start), Math.cos(start)], tilt, wind);
+  const [vx, vy, vz] = fl.vel;
+  return { ballMph: tab.vFull * f / MPH, launch: tab.launch, rpm: Math.round(tab.rpm * f), carry: Math.hypot(fl.end[0], fl.end[1]),
+           side: fl.end[0], apex: fl.apex, land: Math.atan2(-vz, Math.hypot(vx, vy)) * 180 / Math.PI, time: fl.t, landRpm: fl.rpm };
 }

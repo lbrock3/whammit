@@ -124,3 +124,10 @@ input:focus, select:focus { outline: 2px solid #F2C14E; outline-offset: 1px; }
 .board .x { background: none; border: 0; color: #ff8a7a; font-size: 1.1em; cursor: pointer; padding: 0 4px; }
 .board .empty { color: #7b8798; text-align: center; padding: 14px; }
 .board th.num { text-align: right; }
+/* lobby / tournament conditions: two per line so four selects fit the panel */
+#lobby-settings-wrap { flex-wrap: wrap; }
+#lobby-settings-wrap > label { flex: 1 1 calc(50% - 4px); min-width: 0; }
+#lobby-settings-wrap select { width: 100%; }
+#tour-pick .row { flex-wrap: wrap; }
+#tour-pick .row > label { flex: 1 1 calc(33% - 6px); min-width: 0; }
+#tour-pick .row select { width: 100%; }

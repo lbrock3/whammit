@@ -63,6 +63,16 @@ The 3D view is drawn the way Links drew it: one still picture for each shot, red
 
 Swinging over 100% raises the stakes: at 110% a mistimed third click curves 1.5 times as much, and at 120% twice as much. A perfect click at 120% still flies straight.
 
+### Ball physics
+
+The ball behaves like a real one, the way Links 2001 set out to do:
+
+- **Flight.** Drag and lift come from the ball's speed and spin, and the spin fades as it flies. Launch angles and spin rates follow TrackMan PGA Tour averages for each club, and the model was fitted to the tour's carry, peak height and landing angle (`tools/fit_aero.mjs`). A driver flies low and long and lands at about 41°; a wedge climbs and drops in at about 50°.
+- **Hooks and slices.** A mistimed snap closes or opens the face. The ball starts off line and the spin axis tilts, so it curves the way a real hook or slice does. Long clubs curve more than wedges for the same miss.
+- **Wind.** It pushes on the real flight, so it hurts most on high, spinny shots: about 12 yards into a 10 mph wind with a 7 iron, less with a driver. A helping wind adds less than a headwind takes away.
+- **Landing.** A spinning ball hitting turf (Penner's model): drives land and run about 20 yards, mid irons hop and check, and full wedges bite and can spin back a few feet. Chips with little spin roll out, more with a 7 iron than a wedge, just like the real "carry vs roll" rules.
+- **Lies.** From the rough grass gets between club and ball, so the shot comes out with less spin, flies a little shorter and runs out (a "flyer"). Fairway bunkers kill distance; wedges play an explosion shot.
+
 ### Difficulty
 
 Each player picks a difficulty on the opening screen, and it shows next to their name, so a kid on Wuss can play against a parent on Big Dawwg.
@@ -73,7 +83,7 @@ Each player picks a difficulty on the opening screen, and it shows next to their
 | Normal | 1% either side | normal |
 | Big Dawwg | tiny (0.5% either side) | 1.8 times as much |
 
-### Wind and green speed
+### Wind, green speed and green firmness
 
 The host picks the conditions in the lobby (in a one-player game, that's you). Everyone else sees them listed under the course name, and the host's choices are remembered for the next game they host.
 
@@ -91,6 +101,12 @@ The host picks the conditions in the lobby (in a one-player game, that's you). E
 | Medium | 10 | the default; the putter distances are rated here |
 | Fast | 12 | the same stroke rolls about 20% farther |
 | Tournament | 14 | about 40% farther, with the most break |
+
+| Green firmness | What changes |
+|---|---|
+| Soft | greens hold: mid irons stop fast and wedges spin back more |
+| Medium | the default |
+| Firm | long irons and fairway woods release and run across the green |
 
 The putters are rated on a medium green, so on faster greens each one reaches farther (the gauge shows the real distance, e.g. Mid · 63 ft on tournament greens) and you need a softer stroke. Approach shots also release more on fast greens. The putting line, the slope arrow and the contour grid all account for the speed. The lie panel shows the speed while you putt.
 
@@ -203,7 +219,9 @@ server/game.js       rules: turns, honors, penalties, scoring
 shared/course.js     course generation (same code in browser and server)
 shared/settings.js     wind levels, green speeds and mulligan rules the host can pick
 server/tournaments.js  tournaments: codes, saved cards and leaderboards (data/tournaments.json)
-shared/physics.js    ball flight, bounce, roll, putting, clubs
+shared/physics.js    ball flight (drag, lift, spin), bounce, roll, putting, clubs
+tools/fit_aero.mjs   fits the flight model to TrackMan tour averages
+devtests/physics_lab.mjs  prints every club's numbers, landing, wind, lies
 public/index.html    page, menus and lobby
 public/js/main.js    game screen, swing meter, panel, map, scorecard
 public/js/render.js  3D ray-caster and tree sprites
