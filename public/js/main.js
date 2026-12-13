@@ -45,12 +45,12 @@ function depthAt(sx, sy) {
 }
 
 // ------------------------------------------------------------ swing meter
-// The meter runs at the driver's speed for the Devastator and driver and slows a
-// little with each shorter club (3% per club), down to 64% for the lob wedge.
-// Putters swing slowest.
+// The meter runs at the driver's speed for the Devastator and driver and slows
+// evenly with each shorter club down to the putters, the slowest at 40%
+// (about 4.6% per club: 7 iron 68%, lob wedge 45%).
 function meterSpeed(club) {
-  if (isPutter(club)) return 0.6;
-  return 1 - 0.03 * Math.max(0, club - 1);
+  if (isPutter(club)) return 0.4;
+  return 1 - 0.6 * Math.max(0, club - 1) / 13;
 }
 class Swing {
   static BACK = 85; static DOWN = 150; static MAX = 120; static MIN = -15;
