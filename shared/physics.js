@@ -77,15 +77,20 @@ const lieOf = (t) => SURFACE[t] || SURFACE[ROUGH];
 // Turf, per surface: Penner contact-angle scale (give), restitution scale, sliding friction,
 // rolling resistance (fraction of g).  Greens take their rolling resistance from the stimp.
 export const TURF = {
-  [GREEN]:   { give: 1.35, rest: 1.00, slide: 0.32, roll: null },
+  [GREEN]:   { give: 1.04, rest: 0.80, slide: 0.18, roll: null },
   [FRINGE]:  { give: 1.45, rest: 0.90, slide: 0.36, roll: 0.12 },
-  [FAIRWAY]: { give: 1.25, rest: 0.95, slide: 0.32, roll: 0.085 },
-  [TEE]:     { give: 1.25, rest: 0.95, slide: 0.32, roll: 0.085 },
+  [FAIRWAY]: { give: 1.25, rest: 0.80, slide: 0.32, roll: 0.085 },
+  [TEE]:     { give: 1.25, rest: 0.80, slide: 0.32, roll: 0.085 },
   [ROUGH]:   { give: 1.90, rest: 0.55, slide: 0.60, roll: 0.30 },
   [STRAW]:   { give: 1.60, rest: 0.60, slide: 0.55, roll: 0.32 },
   [SAND]:    { give: 3.20, rest: 0.15, slide: 0.90, roll: 0.95 },
 };
 const turfOf = (t) => TURF[t] || TURF[ROUGH];
+// extra rolling resistance (fraction of g per yd/s above PLOW_FROM) for a ball that
+// arrived from the air; putts never plow, so the stimp alone sets their speed
+export const ROLLING = { plow: 0.6, from: 2.5 };
+let PLOW = ROLLING.plow, PLOW_FROM = ROLLING.from;
+export function setPlow(p, from = PLOW_FROM) { PLOW = p; PLOW_FROM = from; }
 // Green firmness (host setting) scales how much the green gives: soft greens hold, firm ones release.
 export const greenGive = (hole) => (hole && hole.greenGive) || 1;
 
@@ -404,7 +409,7 @@ function afterLanding(hole, res, land, vel, start, wb) {
   }
   // spin vector for the ground phase: backspin about the horizontal axis square to travel
   const hs = Math.hypot(vx, vy) + 1e-9;
-  roll(hole, res, x, y, vx, vy, start, wb * vy / hs, -wb * vx / hs);
+  roll(hole, res, x, y, vx, vy, start, wb * vy / hs, -wb * vx / hs, true);
 }
 
 // ------------------------------------------------------------ ground
@@ -412,7 +417,7 @@ function afterLanding(hole, res, land, vel, start, wb) {
 // The ball on the ground.  (wx, wy) = horizontal spin (rad/s); the contact point slides at
 // v + w x (-R z).  While it slides, friction trades speed for spin (or spins it back); once it
 // rolls, rolling resistance and the slope take over.
-function roll(hole, res, x, y, vx, vy, start, wx = null, wy = null) {
+function roll(hole, res, x, y, vx, vy, start, wx = null, wy = null, plow = false) {
   const [px, py] = hole.pin;
   if (wx === null) { wx = -vy / BALL_R; wy = vx / BALL_R; }   // a putt: rolling from the start
   let t = 0, step = 0;
@@ -426,7 +431,11 @@ function roll(hole, res, x, y, vx, vy, start, wx = null, wy = null) {
       return;
     }
     const turf = turfOf(ter);
-    const mu = ter === GREEN ? greenMu(hole) : turf.roll;
+    // Rolling resistance: the stimp (greens) or the turf's own value, plus "plowing" for a
+    // ball that came down from the air and is still running fast: it digs into the grass,
+    // so approach shots release a few yards, as in Links 2001.
+    const spd = Math.hypot(vx, vy);
+    const mu = (ter === GREEN ? greenMu(hole) : turf.roll) + (plow ? PLOW * Math.max(0, spd - PLOW_FROM) : 0);
     const [gx, gy] = hole.gradientAt(x, y);
     // contact-point slip
     const ux = vx - BALL_R * wy, uy = vy + BALL_R * wx;

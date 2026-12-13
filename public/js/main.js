@@ -536,8 +536,10 @@ function finishAnim() {
   else if (r.outcome === "water") { play("splash"); text = `${name}: in the water - 1 stroke penalty`; }
   else if (r.outcome === "woods") { play("tree"); text = `${name}: lost in the woods - drop, 1 stroke penalty`; }
   else {
-    const dist = r.total;
-    text = `${m.lieName}  -  ${dist >= 10 || !isPutter(m.club) ? `${Math.round(dist)} yds` : `${Math.round(dist * 3)} ft`}`;
+    // like Links' post-shot panel: in the air, then total
+    const d = (y) => (y >= 20 ? `${Math.round(y)} yds` : `${Math.round(y * 3)} ft`);
+    text = isPutter(m.club) ? `${m.lieName}  -  ${d(r.total)}`
+      : `${m.lieName}  -  ${d(r.carry)} in the air, ${d(r.total)} total`;
     if (r.hitTree) { text = "Hit a tree!  " + text; play("tree"); }
     text += m.toPin >= 20 ? `  -  ${Math.round(m.toPin)} yds to pin` : `  -  ${Math.round(m.toPin * 3)} ft to pin`;
     if (m.scoreMsg) text += "  -  " + m.scoreMsg;

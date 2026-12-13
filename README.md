@@ -72,8 +72,10 @@ The ball behaves like a real one, the way Links 2001 set out to do:
 - **Flight.** Drag and lift come from the ball's speed and spin, and the spin fades as it flies. Launch angles and spin rates follow TrackMan PGA Tour averages for each club, and the model was fitted to the tour's carry, peak height and landing angle (`tools/fit_aero.mjs`). A driver flies low and long and lands at about 41°; a wedge climbs and drops in at about 50°.
 - **Hooks and slices.** A mistimed snap closes or opens the face. The ball starts off line and the spin axis tilts, so it curves the way a real hook or slice does. Long clubs curve more than wedges for the same miss.
 - **Wind.** It pushes on the real flight, so it hurts most on high, spinny shots: about 12 yards into a 10 mph wind with a 7 iron, less with a driver. A helping wind adds less than a headwind takes away.
-- **Landing.** A spinning ball hitting turf (Penner's model): drives land and run about 20 yards, mid irons hop and check, and full wedges bite and can spin back a few feet. Chips with little spin roll out, more with a 7 iron than a wedge, just like the real "carry vs roll" rules.
+- **Landing.** A spinning ball hitting turf (Penner's model), tuned to what Links 2001 does (measured from a full round of its pros' shots): drives land and run about 10 to 15 yards; long irons release 10 to 15 yards on the green, a 7 iron about 10, a 9 iron about 5 and wedges a yard or two. Fast running balls dig into the grass and slow down sooner than a putt would. Full wedges spin back only on soft greens. Chips with little spin roll out, about three times their carry with an 8 iron and about the same as their carry with a sand wedge, like Links.
 - **Lies.** From the rough grass gets between club and ball, so the shot comes out with less spin, flies a little shorter and runs out (a "flyer"). Fairway bunkers kill distance; wedges play an explosion shot.
+
+After every shot the banner shows the lie, how far the ball flew in the air and the total distance, like Links' post-shot panel.
 
 ### Difficulty
 
