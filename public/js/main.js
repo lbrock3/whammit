@@ -142,7 +142,7 @@ function saveSession(r) {
   history.replaceState(null, "", u);
 }
 
-const DIFF = { wuss: { label: "Wuss", window: 2.5 }, normal: { label: "Normal", window: 1.0 }, bigdawwg: { label: "Big Dawwg", window: 0.5 } };
+const DIFF = { wuss: { label: "Wuss", window: 5.0 }, normal: { label: "Normal", window: 2.5 }, bigdawwg: { label: "Big Dawwg", window: 1.2 } };
 function difficulty() {
   const v = $("difficulty").value;
   localStorage.setItem("fw386-diff", v);

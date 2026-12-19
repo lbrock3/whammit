@@ -10,19 +10,19 @@ export const MAX_STROKES = 10;
 // How much a mistimed third click hurts.  window = % of the meter around the
 // snap line that still counts as perfect; mult scales the hook/slice.
 export const DIFFICULTY = {
-  wuss: { label: "Wuss", window: 2.5, mult: 0.35 },
-  normal: { label: "Normal", window: 1.0, mult: 1.0 },
-  bigdawwg: { label: "Big Dawwg", window: 0.5, mult: 1.8 },
+  wuss: { label: "Wuss", window: 5.0, mult: 0.25 },
+  normal: { label: "Normal", window: 2.5, mult: 0.7 },
+  bigdawwg: { label: "Big Dawwg", window: 1.2, mult: 1.3 },
 };
 export const MAX_POWER = 1.2;
 
 // Turn the raw snap-line miss (in % of the meter, >0 early = hook) into the
 // hook/slice the physics uses.  Swinging past 100% makes misses worse:
-// at 120% a miss curves twice as much.
+// at 120% a miss curves 1.6 times as much.
 export function effectiveAccuracy(raw, power, difficulty) {
   const d = DIFFICULTY[difficulty] || DIFFICULTY.normal;
   let e = Math.sign(raw) * Math.max(0, Math.abs(raw) - d.window) * d.mult;
-  if (power > 1) e *= 1 + (power - 1) * 5;
+  if (power > 1) e *= 1 + (power - 1) * 3;
   return Math.max(-45, Math.min(45, e));
 }
 

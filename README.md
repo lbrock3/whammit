@@ -65,7 +65,7 @@ The meter's speed depends on the club. It runs fastest for the driver (and the D
 
 The meter moves at the same speed on the way back (after the first click) and on the way down (after the second).
 
-Swinging over 100% raises the stakes: at 110% a mistimed third click curves 1.5 times as much, and at 120% twice as much. A perfect click at 120% still flies straight.
+Swinging over 100% raises the stakes: at 110% a mistimed third click curves 1.3 times as much, and at 120% 1.6 times as much. A perfect click at 120% still flies straight.
 
 ### Ball physics
 
@@ -85,9 +85,11 @@ Each player picks a difficulty on the opening screen, and it shows next to their
 
 | Difficulty | Perfect zone around the snap line | Hook/slice from a miss |
 |---|---|---|
-| Wuss | wide (2.5% of the meter either side) | about a third as much |
-| Normal | 1% either side | normal |
-| Big Dawwg | tiny (0.5% either side) | 1.8 times as much |
+| Wuss | very wide (5% of the meter either side) | a quarter as much |
+| Normal | wide (2.5% either side) | 0.7 times as much |
+| Big Dawwg | narrow (1.2% either side) | 1.3 times as much |
+
+(Compared with the game's first version, which used 2.5% / 1% / 0.5% zones and a third / full / 1.8 times the curve.)
 
 ### Wind, green speed and green firmness
 
