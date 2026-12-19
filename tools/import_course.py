@@ -195,6 +195,76 @@ class DEM:
         return (top * (1 - ty) + bot * ty) * YD_PER_M
 
 
+class Canopy:
+    """Tree canopy from a 4-band (R, G, B, near-infrared) aerial photo such as USDA NAIP:
+    leaves are bright in infrared and darker than turf in visible light."""
+    def __init__(self, path, utm_zone, bbox):
+        import tifffile
+        from scipy import ndimage
+        a = tifffile.imread(path).astype(np.float32)
+        if a.ndim != 3 or a.shape[2] < 4:
+            sys.exit("--canopy needs a 4-band image (red, green, blue, near-infrared).")
+        r, g, b, nir = a[..., 0], a[..., 1], a[..., 2], a[..., 3]
+        ndvi = (nir - r) / (nir + r + 1e-6)
+        m = (ndvi > 0.15) & ((r + g + b) / 3 < 115)
+        m = ndimage.binary_opening(m, np.ones((3, 3), bool))
+        m = ndimage.binary_closing(m, np.ones((5, 5), bool))
+        self.m = m
+        h, w = m.shape
+        x0, y0, x1, y1 = bbox
+        self.sx, self.sy, self.x0, self.y0, self.zone = (x1 - x0) / w, (y1 - y0) / h, x0, y1, utm_zone
+
+    def sample(self, lon, lat):
+        X, Y = latlon_to_utm(lat, lon, self.zone)
+        h, w = self.m.shape
+        c = np.clip(((np.asarray(X) - self.x0) / self.sx).astype(int), 0, w - 1)
+        r = np.clip(((self.y0 - np.asarray(Y)) / self.sy).astype(int), 0, h - 1)
+        return self.m[r, c]
+
+
+def canopy_trees(C, ter, tee, rng):
+    """Turn a canopy mask on a hole's grid into trees: lone trees and small clumps where they
+    really stand, woods filled with trees on pine straw."""
+    from scipy import ndimage
+    C = C & ((ter == ROUGH) | (ter == STRAW))
+    lab, n = ndimage.label(C, np.ones((3, 3), bool))
+    out = []
+    if not n:
+        return out
+    idx = np.arange(1, n + 1)
+    areas = ndimage.sum(C, lab, idx) / (RES * RES)                # square yards
+    cents = ndimage.center_of_mass(C, lab, idx)
+    for k, area, (cy, cx) in zip(idx, areas, cents):
+        if area < 3:
+            continue
+        x, y = (cx + 0.5) / RES, (cy + 0.5) / RES
+        if area < 110:                                             # one tree
+            if math.hypot(x - tee[0], y - tee[1]) < 10:
+                continue
+            rad = float(np.clip(math.sqrt(area / math.pi), 1.8, 6.0))
+            oak = rad > 3.6 and rng.random() < 0.7
+            th = 10 + 6 * rng.random() if oak else 16 + 11 * rng.random()
+            out.append([round(x, 1), round(y, 1), round(th, 1), round(rad if oak else min(rad, 3.6), 1), 1 if oak else 0])
+            continue
+        ys, xs = np.nonzero(lab == k)
+        if area > 1200:
+            ter[ys, xs] = STRAW
+        y0, y1, x0, x1 = ys.min() / RES, ys.max() / RES, xs.min() / RES, xs.max() / RES
+        for yy in np.arange(y0 + 3, y1, 6.0):
+            for xx in np.arange(x0 + 3, x1, 6.0):
+                jx, jy = xx + rng.uniform(-2.5, 2.5), yy + rng.uniform(-2.5, 2.5)
+                r_, c_ = int(jy * RES), int(jx * RES)
+                if not (0 <= r_ < lab.shape[0] and 0 <= c_ < lab.shape[1]) or lab[r_, c_] != k:
+                    continue
+                if math.hypot(jx - tee[0], jy - tee[1]) < 10:
+                    continue
+                oak = rng.random() < 0.25
+                th = 10 + 6 * rng.random() if oak else 16 + 11 * rng.random()
+                rad = 4.0 + 2 * rng.random() if oak else 2.6 + rng.random()
+                out.append([round(float(jx), 1), round(float(jy), 1), round(th, 1), round(rad, 1), 1 if oak else 0])
+    return out
+
+
 def tame_greens(H, ter, max_tilt=0.025, p90_target=0.035, p99_target=0.065):
     """Lidar greens carry small bumps and steep collar banks: smooth each green,
     then scale its contours (and overall tilt) down only as far as needed so the
@@ -347,6 +417,10 @@ def build(args):
     frame = LocalFrame(allpts[:, 0].mean(), allpts[:, 1].mean())
     bbox = [float(v) for v in args.dem_bbox.split(",")] if args.dem_bbox else None
     dem = DEM(args.dem, args.utm_zone, bbox) if args.dem else None
+    canopy = None
+    if args.canopy:
+        cb = [float(v) for v in (args.canopy_bbox or args.dem_bbox).split(",")]
+        canopy = Canopy(args.canopy, args.utm_zone, cb)
 
     out_holes = []
     for props, line in holes:
@@ -385,7 +459,8 @@ def build(args):
                 continue
             m = point_in_poly(X, Y, list(zip(rx, ry)))
             if kind == "wood":
-                wood |= m
+                if canopy is None:          # the aerial photo's canopy replaces mapped woods
+                    wood |= m
             else:
                 ter[m] = kind
             if kind == GREEN:
@@ -451,6 +526,8 @@ def build(args):
             if 1 < tx_ < W - 1 and 1 < ty_ < L - 1:
                 extra.append([round(float(tx_), 1), round(float(ty_), 1), 20.0, 3.2])
         rng = np.random.default_rng(n)
+        if canopy is not None and dem is not None:
+            extra += canopy_trees(canopy.sample(lon, lat), ter, (tee_x, tee_y), rng)
         if wood.any():
             for y in np.arange(3, L, 7.0):
                 for x in np.arange(3, W, 7.0):
@@ -502,7 +579,7 @@ def build(args):
             "height_range": [0, round(hi, 3)],
             "extra_trees": extra,
             # mapped woods/trees are always used; extra trees fill unmapped deep rough
-            "trees": {"random": not args.mapped_trees_only, "clearance": args.clearance},
+            "trees": {"random": not (args.mapped_trees_only or canopy is not None), "clearance": args.clearance},
         })
         print(f"hole {n:2d}: par {par}  {W}x{L} yds  relief {hi * 3:.0f} ft  trees {len(extra)}")
 
@@ -526,6 +603,9 @@ def main():
                     help="yards kept clear of generated trees around fairways and greens")
     ap.add_argument("--raw-greens", action="store_true",
                     help="keep green heights exactly as measured (lidar greens are usually too bumpy to putt)")
+    ap.add_argument("--canopy", help="4-band aerial photo (USDA NAIP: red, green, blue, infrared) covering the "
+                    "same box as the DEM: trees go where the real ones are, instead of random ones")
+    ap.add_argument("--canopy-bbox", help="xmin,ymin,xmax,ymax of the --canopy image in UTM metres (default: --dem-bbox)")
     ap.add_argument("--mapped-trees-only", action="store_true",
                     help="don't generate trees in unmapped rough")
     args = ap.parse_args()

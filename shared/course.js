@@ -350,7 +350,7 @@ export class Hole {
         }
       }
     }
-    for (const t of spec.extra_trees || []) trees.push([t[0], t[1], t[2], t[3] ?? 3, PINE]);
+    for (const t of spec.extra_trees || []) trees.push([t[0], t[1], t[2], t[3] ?? 3, t[4] ?? PINE]);
     this.trees = trees;
     // pine straw under trees (generated holes only)
     if (trees.length && !spec.height_u16_z) {
