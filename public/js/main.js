@@ -454,6 +454,7 @@ function ballInfo(p) {
 }
 
 function setupTurn(p) {
+  S.shape = 0;
   const { bx, by, d, lie, dh } = ballInfo(p);
   const [px, py] = S.hole.pin;
   S.aimYaw = Math.atan2(px - bx, py - by);
@@ -551,6 +552,18 @@ function finishAnim() {
 const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 // ------------------------------------------------------------ input
+// Swing style.  "links": the Links 386 way - press and HOLD for the backswing, let go to
+// set the power, then press once more at the snap line.  "three": tap three times.
+S.swingStyle = localStorage.getItem("fw386-swing") === "three" ? "three" : "links";
+function setSwingStyle(v) { S.swingStyle = v; localStorage.setItem("fw386-swing", v); if (S.swing.state !== "done") S.swing.reset(); }
+// press (key down / pointer down) and release (key up / pointer up) for the hold swing
+function swingPress() {
+  if (S.swingStyle !== "links") { swingClick(); return; }
+  if (S.swing.state === "idle" || S.swing.state === "down") swingClick();
+}
+function swingRelease() {
+  if (S.swingStyle === "links" && S.swing.state === "back" && myTurn()) swingClick();
+}
 function swingClick() {
   if (!myTurn()) return;
   if (S.swing.state === "idle") { play("tick"); checkAimInView(); }
@@ -655,13 +668,18 @@ function takeMulligan() {
   S.socket.emit("mulligan", { pid: st.mulliganFor });
 }
 
+window.addEventListener("keyup", (e) => {
+  if (S.mode !== "play") return;
+  if (e.key === " " || e.key === "Spacebar") swingRelease();
+});
+window.addEventListener("pointerup", () => { if (S.mode === "play") swingRelease(); });
 window.addEventListener("keydown", (e) => {
   if (S.mode !== "play") return;
   const tag = document.activeElement && document.activeElement.tagName;
   if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
   const k = e.key;
   if (k === "t" || k === "T") { e.preventDefault(); openChat(); return; }
-  if (k === " " || k === "Spacebar") { e.preventDefault(); swingClick(); }
+  if (k === " " || k === "Spacebar") { e.preventDefault(); if (!e.repeat) swingPress(); }
   else if (k === "ArrowUp" || k === "ArrowDown") { e.preventDefault(); changeClub(k === "ArrowUp" ? -1 : 1); }
   else if (k === "ArrowLeft" || k === "ArrowRight") { e.preventDefault(); nudgeAim((k === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 0.15 : 0.6)); }
   else if (k === "m" || k === "M") toggleMap();
@@ -671,6 +689,7 @@ window.addEventListener("keydown", (e) => {
   else if (k === "u" || k === "U") takeMulligan();
   else if (k === "Tab") { e.preventDefault(); S.showCard = !S.showCard; }
   else if (k === "l" || k === "L") { toggleLine(); }
+  else if (k === "d" || k === "D") { if (!isPutter(S.club)) setShape({ "0": -1, "-1": 1, "1": 0 }[String(S.shape || 0)]); }
   else if (k === "g" || k === "G") toggleGrid();
   else if (k === "v" || k === "V") { if (myTurn()) renderView(); }
   else if (k === "Enter") nextHole();
@@ -688,7 +707,7 @@ canvas.addEventListener("pointerdown", (e) => {
   for (const b of [...S.buttons].reverse()) if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) { b.fn(); return; }
   if (S.menuOpen) { S.menuOpen = false; return; }
   const st = S.state;
-  if (st && st.phase === "playing" && st.turn !== null && gaugeHit(x, y)) { swingClick(); return; }
+  if (st && st.phase === "playing" && st.turn !== null && gaugeHit(x, y)) { swingPress(); return; }
   if (!(myTurn() && S.swing.state === "idle" && S.cam)) return;
   const mr = mapRect();
   if (S.showMap && mr && x >= mr.x && x < mr.x + mr.w && y >= mr.y && y < mr.y + mr.h) {
@@ -753,9 +772,20 @@ function update(dt) {
   }
 }
 
+// Links 386 shot shapes: Draw starts right of the aim line and curves back left, Fade the
+// opposite.  Picked per shot (D cycles them); every turn starts on Straight.
+const SHAPES = [[-1, "Draw"], [0, "Straight"], [1, "Fade"]];
+function setShape(v) { if (myTurn() && S.swing.state === "idle") { S.shape = v; play("tick"); } }
+function drawShapeButtons() {
+  if (!myTurn() || isPutter(S.club)) return;
+  const idle = S.swing.state === "idle";
+  SHAPES.forEach(([v, label], i) =>
+    button(label, 424, 334 + i * 22, 56, 18, () => setShape(v), idle || (S.shape || 0) === v, (S.shape || 0) === v ? "gold" : "dark"));
+}
 function fireShot() {
   // send the raw snap-line miss; the server applies difficulty and overswing
-  S.socket.emit("shot", { pid: S.state.turn, club: S.club, yaw: S.aimYaw, power: S.swing.power / 100, accuracy: S.swing.acc });
+  S.socket.emit("shot", { pid: S.state.turn, club: S.club, yaw: S.aimYaw, power: S.swing.power / 100, accuracy: S.swing.acc,
+                          shape: isPutter(S.club) ? 0 : (S.shape || 0) });
   S.waitingShot = true; S.shotFired = true;
 }
 
@@ -822,6 +852,7 @@ function draw() {
       drawContourLegend();
       drawInfoStack();
       drawGauge();
+      drawShapeButtons();
     }
   }
   drawChatAndVoice();
@@ -1154,7 +1185,9 @@ function drawGauge() {
   // status under the gauge
   let label;
   if (myTurn() || (mine && sw.state !== "idle" && sw.state !== "done"))
-    label = { idle: isPutter(club) ? "Drag the pole to read the slope" : "Space or tap the gauge to swing", back: "Tap to set power", down: "Tap at the snap line", done: "" }[sw.state];
+    label = S.swingStyle === "links"
+      ? { idle: isPutter(club) ? "Hold Space or the gauge to putt" : "Hold Space or the gauge to swing", back: "Let go to set power", down: "Press at the snap line", done: "" }[sw.state]
+      : { idle: isPutter(club) ? "Drag the pole to read the slope" : "Space or tap the gauge to swing", back: "Tap to set power", down: "Tap at the snap line", done: "" }[sw.state];
   else if (mine) label = "...";
   else label = `${st.players[st.turn].name} is swinging`;
   if (label) {
@@ -1224,7 +1257,7 @@ function drawChatAndVoice() {
 
 // ---- menu popup
 function drawMenu() {
-  const w = 220, h = 318, x = (SW - w) / 2, y = 56;
+  const w = 220, h = 346, x = (SW - w) / 2, y = 56;
   rrect(x, y, w, h, 4, "rgba(9,18,30,0.95)");
   ctx.fillStyle = GOLD; ctx.fillRect(x, y, w, 3);
   text("MENU", x + 12, y + 12, GOLD, FONT(8));
@@ -1239,6 +1272,7 @@ function drawMenu() {
     [`Contour grid: ${S.showGrid ? "on" : "off"}  (G)`, toggleGrid],
     [`Graphics: ${GFX === "classic" ? "classic 386" : "enhanced"}`, toggleGraphics],
     [`Chat: ${S.chatStyle === "fade" ? "fading lines" : "text box window"}`, () => setChatStyle(S.chatStyle === "fade" ? "window" : "fade")],
+    [`Swing: ${S.swingStyle === "links" ? "hold and release (Links 386)" : "three clicks"}`, () => setSwingStyle(S.swingStyle === "links" ? "three" : "links"), S.swing.state === "idle"],
     ["Leave the game", () => { S.menuOpen = false; leaveGame(); }],
     ["Close", () => { S.menuOpen = false; }],
   ];

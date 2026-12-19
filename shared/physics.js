@@ -206,18 +206,22 @@ export function suggestClub(dist, lie, hasDevastator = false, hole = null) {
 // accuracy: the snap miss after difficulty (+ = early = hook left, - = late = slice right).
 // A miss closes or opens the face: the ball starts that way and the spin axis tilts the same way,
 // more with long clubs (little spin loft) than with wedges.
-export function launchFor(club, accuracy) {
+// shape: Links 386's Draw / Straight / Fade.  -1 = draw (starts right of the aim line and
+// curves back left), +1 = fade (starts left, curves right), 0 = straight.
+export const SHAPE_START = 1.8, SHAPE_TILT = 0.13;
+export function launchFor(club, accuracy, shape = 0) {
   const acc = Math.max(-45, Math.min(45, accuracy));
+  shape = Math.max(-1, Math.min(1, Math.round(shape) || 0));
   const face = -acc * 0.20;                         // face angle to target, deg (+ = open/right)
   const path = -acc * 0.06;                         // club path follows a little
-  const start = (0.8 * face + 0.2 * path) * Math.PI / 180;
+  const start = (0.8 * face + 0.2 * path - SHAPE_START * shape) * Math.PI / 180;
   const ftp = face - path;                          // face to path, deg
   const sl = CLUBS[club][4] || 30;
-  const tilt = Math.atan2(ftp, sl) * 0.8;           // spin-axis tilt, rad (+ = slice)
+  const tilt = Math.atan2(ftp, sl) * 0.8 + SHAPE_TILT * shape;   // spin-axis tilt, rad (+ = slice)
   return { start, tilt };
 }
 
-export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed = 0) {
+export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed = 0, shape = 0) {
   const rng = makeRng(seed);
   const res = { path: [], end: null, outcome: "ok", penalty: 0, carry: 0, total: 0, lie: null, hitTree: false };
   const [sx, sy] = start;
@@ -238,7 +242,7 @@ export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed
   const rpm = tab.rpm * f * spinMult * (1 + rng.uniform(-0.04, 0.04));
   const launch = tab.launch + dLaunch;
 
-  const { start: off, tilt } = launchFor(club, accuracy);
+  const { start: off, tilt } = launchFor(club, accuracy, shape);
   const ca = Math.cos(off), sa = Math.sin(off);
   const aim = [ax * ca + ay * sa, -ax * sa + ay * ca];
   const ground = (x, y) => hole.inside(sx + x, sy + y) ? hole.heightAt(sx + x, sy + y) : -50;
@@ -514,10 +518,10 @@ export function shotToWire(res) {
 }
 
 // Numbers for a shot, for tests and the range: carry, apex, landing angle, spin.
-export function flightNumbers(club, power = 1, accuracy = 0, wind = [0, 0]) {
+export function flightNumbers(club, power = 1, accuracy = 0, wind = [0, 0], shape = 0) {
   const tab = clubTable()[club];
   const f = speedFrac(club, power);
-  const { start, tilt } = launchFor(club, accuracy);
+  const { start, tilt } = launchFor(club, accuracy, shape);
   const fl = fly(tab.vFull * f, tab.launch, tab.rpm * f, [Math.sin(start), Math.cos(start)], tilt, wind);
   const [vx, vy, vz] = fl.vel;
   return { ballMph: tab.vFull * f / MPH, launch: tab.launch, rpm: Math.round(tab.rpm * f), carry: Math.hypot(fl.end[0], fl.end[1]),

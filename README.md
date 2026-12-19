@@ -1,6 +1,6 @@
 # Just Tap It In
 
-Links-386-style golf in the browser, with online multiplayer. You get the classic 3-click swing meter, a scene drawn from your ball, an overhead hole map and a paper-style scorecard. Friends join with a game code or a link. **Nobody installs anything.** It runs in Safari, Chrome, Edge and Firefox on Macs, PCs, Chromebooks and iPads. Phones work too; turn them sideways.
+Links-386-style golf in the browser, with online multiplayer. You get the Links 386 swing meter (press and hold, or the classic three clicks), a scene drawn from your ball, an overhead hole map and a paper-style scorecard. Friends join with a game code or a link. **Nobody installs anything.** It runs in Safari, Chrome, Edge and Firefox on Macs, PCs, Chromebooks and iPads. Phones work too; turn them sideways.
 
 ## How it works
 
@@ -26,7 +26,9 @@ Then open http://localhost:3000. To test multiplayer by yourself, open a second 
 
 | Action | Keyboard / mouse | Touch |
 |---|---|---|
-| Swing (3 clicks) | **Space**: start → set **power** → hit the **snap line** | Tap the round gauge three times |
+| Swing (Links 386 style, the default) | **Hold Space** for the backswing, **let go** to set power, **press** again at the snap line | Hold the round gauge, let go, tap at the snap line |
+| Swing (three clicks, Menu → Swing) | **Space**: start → set **power** → hit the **snap line** | Tap the round gauge three times |
+| Draw / Straight / Fade | **D** cycles them | The three buttons beside the gauge |
 | Aim | Click in the view, or click/drag on the hole map to place the aiming marker; **←/→** to nudge (hold Shift for fine) | Tap the view, or tap/drag on the map |
 | Rotate 15° left / right | **Q / E** | ↺ ↻ on the gauge |
 | Face the pin again | **F** | Menu |
@@ -60,6 +62,10 @@ The 3D view is drawn the way Links drew it: one still picture for each shot, red
 1. **First click** starts the backswing.
 2. **Second click**, at the top, sets the **power**. 100% is the club's full distance (shown in the panel). You can keep going into the red zone up to **120%** for extra distance.
 3. **Third click**, at the bottom, is the **snap line**. Right on it sends the ball straight. Early **hooks** it left; late **slices** it right.
+
+The swing works the way Links 386 does: press and hold to wind the backswing, let go at the power you want, then press once more as the meter comes down to the snap line. If you hold past the top, the meter keeps going into the red overswing zone, and at 120% it starts down on its own. Menu → **Swing** switches to three clicks instead (start, power, snap), and the game remembers your choice.
+
+**Shot shapes.** Like Links 386, every full shot can be a **Draw**, **Straight** or **Fade** (the buttons beside the gauge, or **D**). A draw starts about 2° right of where you aim and curves back left, finishing about 5 yards left of the aim line with a driver or 7 iron and 3 with a wedge; a fade does the opposite. Use them to bend the ball around trees or doglegs. Each turn starts on Straight.
 
 The meter's speed depends on the club. It runs fastest for the driver (and the Devastator) and slows evenly with each shorter club, about 6.2% per club: the 7 iron swings at 57% of driver speed and the lob wedge at 26%. Putters are much slower still, at 18%, for a fine touch on the greens.
 

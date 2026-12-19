@@ -3,7 +3,7 @@
 
 import { Course, TERRAIN_NAMES } from "../shared/course.js";
 import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, cleanSettings, DEFAULT_SETTINGS, mulligansLeft } from "../shared/settings.js";
-import { simulateShot, shotToWire, MPH, CLUBS, DEVASTATOR, DRIVER } from "../shared/physics.js";
+import { simulateShot, shotToWire, MPH, CLUBS, DEVASTATOR, DRIVER, isPutter } from "../shared/physics.js";
 
 export const MAX_STROKES = 10;
 
@@ -173,7 +173,7 @@ export class Game {
     return true;
   }
 
-  shot(pid, club, yaw, power, accuracy) {
+  shot(pid, club, yaw, power, accuracy, shape = 0) {
     if (this.phase !== "playing" || pid !== this.turn) return null;
     const p = this.players[pid], h = this.hole;
     club = Math.max(0, Math.min(CLUBS.length - 1, club | 0));
@@ -183,15 +183,16 @@ export class Game {
     accuracy = effectiveAccuracy(rawAcc, power, p.difficulty);
     yaw = Number(yaw) || 0;
     this.lastShot = { pid, ball: p.ball.slice(), lie: p.lie, strokes: p.strokes };
+    shape = isPutter(club) ? 0 : Math.max(-1, Math.min(1, Math.round(Number(shape) || 0)));
     const res = simulateShot(h, p.ball.slice(), yaw, club, power, accuracy, this.wind,
-                             Math.floor(this.rand() * 2 ** 30));
+                             Math.floor(this.rand() * 2 ** 30), shape);
     p.strokes += 1 + res.penalty;
     p.ball = res.end.slice();
     p.lie = res.lie;
     let msg = null;
     if (res.outcome === "holed") { p.holed = true; msg = scoreName(p.strokes, h.par); }
     else if (p.strokes >= MAX_STROKES) { p.holed = true; p.pickedUp = true; p.strokes = MAX_STROKES; msg = "Picked up"; }
-    const out = { pid, club, power, accuracy, rawAccuracy: rawAcc, yaw, result: shotToWire(res), scoreMsg: msg,
+    const out = { pid, club, power, accuracy, rawAccuracy: rawAcc, yaw, shape, result: shotToWire(res), scoreMsg: msg,
                   lieName: res.lie !== null && res.lie !== undefined ? TERRAIN_NAMES[res.lie] : "",
                   toPin: Math.round(this.dist(p) * 10) / 10 };
     this.advanceTurn();
