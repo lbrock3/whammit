@@ -182,12 +182,14 @@ export class RendererPlus {
     this.alb = alb; this.light = light; this.hole = hole;
     // real trees in a band just outside the hole, so nearby woods aren't a flat wall
     const rng = makeRng(977 * (hole.number || 1) + 13), extra = [];
+    // the band matches the hole's own woods: mostly pines in Georgia, mostly hardwoods in Indiana
+    const oakShare = hole.trees.length ? hole.trees.filter(t => t[4] === OAK).length / hole.trees.length : 0.15;
     const BAND = 26, area = (hole.W + 2 * BAND) * (hole.L + 2 * BAND) - hole.W * hole.L;
     for (let k = 0; k < area / 26; k++) {
       const x = rng.uniform(-BAND, hole.W + BAND), y = rng.uniform(-BAND, hole.L + BAND);
       const r1 = rng.random(), r2 = rng.random(), r3 = rng.random();
       if (x >= -1 && x <= hole.W + 1 && y >= -1 && y <= hole.L + 1) continue;
-      extra.push(r3 < 0.85 ? [x, y, 16 + 11 * r1, 2.6 + r2, PINE] : [x, y, 10 + 6 * r1, 4.5 + 2 * r2, OAK]);
+      extra.push(r3 >= Math.max(0.15, oakShare) ? [x, y, 16 + 11 * r1, 2.6 + r2, PINE] : [x, y, 10 + 6 * r1, 4.5 + 2 * r2, OAK]);
     }
     this.trees = hole.trees.concat(extra);
     this.BAND = BAND;
