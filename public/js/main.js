@@ -49,7 +49,7 @@ function depthAt(sx, sy) {
 // evenly with each shorter club (about 6.2% per club: 7 iron 57%, lob wedge 26%).
 // Putters are much slower still, at 18%, for a fine touch on the greens.
 function meterSpeed(club) {
-  if (isPutter(club)) return 0.18;
+  if (isPutter(club)) return 0.36;
   return 1 - 0.8 * Math.max(0, club - 1) / 13;
 }
 class Swing {
@@ -392,11 +392,11 @@ async function initTitle() {
 function resetPlay() {
   Object.assign(S, { state: null, hole: null, holeIdx: null, view: null, cam: null, turnKey: null, anim: null,
     banner: null, pending: [], showMap: false, mapTimer: 0, showCard: false, overhead: null, remoteAim: null,
-    remoteClub: null, waitingShot: false, shotFired: false, course: null, courseFile: null, devBanner: null });
+    remoteClub: null, waitingShot: false, shotFired: false, course: null, courseFile: null, devBanner: null, mullAsk: null, lastShotPid: null });
   S.swing.reset();
 }
 
-const busy = () => S.anim !== null || (S.banner !== null && S.banner[2]);
+const busy = () => S.anim !== null || (S.banner !== null && S.banner[2]) || !!S.mullAsk;
 let processing = false;
 
 async function processMessages() {
@@ -548,6 +548,43 @@ function finishAnim() {
     if (m.scoreMsg) text += "  -  " + m.scoreMsg;
   }
   S.banner = [text, 2.4, true];
+  S.lastShotPid = m.pid;
+}
+
+// After your own shot, if you have a mulligan, hold the view where the ball stopped and
+// ask before moving on to the next shot.
+function maybeAskMulligan() {
+  const pid = S.lastShotPid;
+  S.lastShotPid = null;
+  if (pid === null || pid === undefined || !S.myPids.has(pid)) return;
+  if (S.pending.some(x => x.t === "shot")) return;          // someone else has already hit
+  const ps = [...S.pending].reverse().find(x => x.t === "state");
+  const st = ps ? ps.st : S.state;
+  if (!st || st.phase !== "playing" || st.mulliganFor !== pid) return;
+  const q = st.players[pid];
+  S.mullAsk = { pid, text: S.lastBanner, left: mulligansLeft(st.settings, q.mullHole, q.mulligans), sent: false };
+}
+function mullAskTake() {
+  const a = S.mullAsk;
+  if (!a || a.sent) return;
+  a.sent = true;
+  S.socket.emit("mulligan", { pid: a.pid }, (ok) => {
+    // the states queued from the shot are about to be replaced by the mulligan's
+    if (ok) { S.pending = S.pending.filter(x => x.t !== "state"); S.turnKey = null; }
+    S.mullAsk = null;
+  });
+  setTimeout(() => { if (S.mullAsk === a) S.mullAsk = null; }, 5000);
+}
+function mullAskKeep() { if (S.mullAsk && !S.mullAsk.sent) S.mullAsk = null; }
+function drawMullAsk() {
+  const a = S.mullAsk;
+  drawBanner(a.text, 150);
+  const w = 250, x = SW / 2 - w / 2, y = 186;
+  rrect(x, y, w, 50, 4, "rgba(9,18,30,0.92)");
+  text("Take a mulligan and hit it again?", SW / 2, y + 6, WHITE, FONT(10), "center");
+  const left = a.left === Infinity ? "" : ` (${a.left} left)`;
+  button(`Mulligan${left}  [U]`, x + 10, y + 22, 120, 20, mullAskTake, !a.sent, "gold");
+  button("Keep shot  [Enter]", x + 140, y + 22, 100, 20, mullAskKeep, !a.sent, "dark");
 }
 
 const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
@@ -679,6 +716,11 @@ window.addEventListener("keydown", (e) => {
   const tag = document.activeElement && document.activeElement.tagName;
   if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
   const k = e.key;
+  if (S.mullAsk) {
+    if (k === "u" || k === "U") mullAskTake();
+    else if (k === "Enter" || k === "Escape" || k === " " || k === "Spacebar") { e.preventDefault(); mullAskKeep(); }
+    return;
+  }
   if (k === "t" || k === "T") { e.preventDefault(); openChat(); return; }
   if (k === " " || k === "Spacebar") { e.preventDefault(); if (!e.repeat) swingPress(); }
   else if (k === "ArrowUp" || k === "ArrowDown") { e.preventDefault(); changeClub(k === "ArrowUp" ? -1 : 1); }
@@ -762,7 +804,8 @@ function update(dt) {
     S.anim.i += dt * 50 * (!isPutter(S.anim.m.club) ? 1 : 0.8);
     if (S.anim.i >= S.anim.path.length - 1) finishAnim();
   }
-  if (S.banner) { S.banner[1] -= dt; if (S.banner[1] <= 0) S.banner = null; }
+  if (S.banner) { S.lastBanner = S.banner[0]; S.banner[1] -= dt; if (S.banner[1] <= 0) { S.banner = null; maybeAskMulligan(); } }
+  if (S.mullAsk && !S.mullAsk.sent && S.pending.some(x => x.t === "shot")) S.mullAsk = null;
   if (S.devBanner && !S.banner) { S.devBanner[1] -= dt; if (S.devBanner[1] <= 0) S.devBanner = null; }
   if (S.mapTimer > 0) { S.mapTimer -= dt; if (S.mapTimer <= 0) S.showMap = false; }
   const prev = S.swing.state;
@@ -860,7 +903,8 @@ function draw() {
   }
   drawChatAndVoice();
   drawBottomButtons();
-  if (S.banner) drawBanner(S.banner[0], 150);
+  if (S.mullAsk) drawMullAsk();
+  else if (S.banner) drawBanner(S.banner[0], 150);
   else if (S.devBanner) drawBanner(S.devBanner[0], 150, "rgba(150,20,10,0.9)");
   if (st && !busy() && (S.showCard || st.phase === "hole_done" || st.phase === "round_done")) drawScorecard();
   if (S.menuOpen) drawMenu();

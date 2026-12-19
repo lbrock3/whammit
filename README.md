@@ -69,7 +69,7 @@ The swing works the way Links 386 does: press and hold to wind the backswing, le
 
 **Sidehill lies.** As in Links 386, a ball above your feet draws (curves left) and a ball below your feet fades: about 3 to 4 yards on a 7 iron from a 4% side slope.
 
-The meter's speed depends on the club. It runs fastest for the driver (and the Devastator) and slows evenly with each shorter club, about 6.2% per club: the 7 iron swings at 57% of driver speed and the lob wedge at 26%. Putters are much slower still, at 18%, for a fine touch on the greens.
+The meter's speed depends on the club. It runs fastest for the driver (and the Devastator) and slows evenly with each shorter club, about 6.2% per club: the 7 iron swings at 57% of driver speed and the lob wedge at 26%. Putters are slower, at 36%, for a fine touch on the greens.
 
 The meter moves at the same speed on the way back (after the first click) and on the way down (after the second).
 
@@ -128,7 +128,7 @@ The putters are rated on a medium green, so on faster greens each one reaches fa
 
 ### Mulligans
 
-The host can allow mulligans in the lobby: **No mulligans** (the default), **1 per hole**, **3 per round** or **Unlimited**. After you hit a shot, a gold **Mulligan** button appears beside Chat (or press **U**). It puts your ball back where it was and takes the stroke off, as if the shot never happened. You can use it until the next shot is played, and only for your own shot. The button shows how many you have left, and the scorecard shows how many each player has used. Rounds with mulligans are just for fun: official rounds don't allow them.
+The host can allow mulligans in the lobby: **No mulligans** (the default), **1 per hole**, **3 per round** or **Unlimited**. After you hit a shot, the view stays where your ball stopped and asks whether to take a mulligan: **Mulligan** (or **U**) or **Keep shot** (or **Enter**), before it moves on to your next shot. If you keep it, a gold **Mulligan** button stays beside Chat (or press **U**) until the next shot is played. It puts your ball back where it was and takes the stroke off, as if the shot never happened. You can use it until the next shot is played, and only for your own shot. The button shows how many you have left, and the scorecard shows how many each player has used. Rounds with mulligans are just for fun: official rounds don't allow them.
 
 ### Tournaments and official rounds
 

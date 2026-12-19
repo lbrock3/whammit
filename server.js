@@ -274,11 +274,13 @@ io.on("connection", (socket) => {
     if (out) { io.to(room.code).emit("shot", out); broadcastState(room); }
   });
 
-  socket.on("mulligan", (m = {}) => {
+  socket.on("mulligan", (m = {}, ack) => {
+    const done = typeof ack === "function" ? ack : () => {};
     const room = getRoom();
-    if (!room) return;
+    if (!room) return done(false);
     const p = room.game.players[m.pid];
-    if (!p || p.client !== socket.data.client || !room.game.mulligan(p.id)) return;
+    if (!p || p.client !== socket.data.client || !room.game.mulligan(p.id)) return done(false);
+    done(true);
     io.to(room.code).emit("notice", `${p.name} takes a mulligan`);
     broadcastState(room);
   });
