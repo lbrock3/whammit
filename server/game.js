@@ -183,7 +183,8 @@ export class Game {
     accuracy = effectiveAccuracy(rawAcc, power, p.difficulty);
     yaw = Number(yaw) || 0;
     this.lastShot = { pid, ball: p.ball.slice(), lie: p.lie, strokes: p.strokes };
-    shape = isPutter(club) ? 0 : Math.max(-1, Math.min(1, Math.round(Number(shape) || 0)));
+    shape = isPutter(club) ? 0 : [-1, 0, 1, 2].includes(Math.round(Number(shape))) ? Math.round(Number(shape)) : 0;   // 2 = chip
+    if (shape === 2 && club < 4) shape = 0;          // chips are for irons and wedges
     const res = simulateShot(h, p.ball.slice(), yaw, club, power, accuracy, this.wind,
                              Math.floor(this.rand() * 2 ** 30), shape);
     p.strokes += 1 + res.penalty;

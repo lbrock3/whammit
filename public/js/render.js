@@ -253,8 +253,12 @@ export class Renderer {
 
   // Contour grid draped over the green, Links-2001 style: lines every yard,
   // coloured by height relative to the cup (see contourColor).
-  drawGreenGrid(img, hole, cam, refH) {
+  // style "links": Links 386's grid - plain light lines on the green with the height
+  // exaggerated (EXAG times, measured from the ball) so the tilt of each square shows the break; "contour": the
+  // lines coloured by height against the cup.
+  drawGreenGrid(img, hole, cam, refH, style = "links") {
     const { W, H } = this;
+    const links = style === "links", EXAG = 3;
     // the mesh covers the putting surface only
     const [gx, gy] = hole.pin;
     const R = 34, step = 1;
@@ -263,15 +267,16 @@ export class Renderer {
       sx |= 0; sy |= 0;
       if (sx < 0 || sx >= W || sy < 0 || sy >= H) return;
       const p = sy * W + sx;
-      if (this.zbuf[p] < depth - 0.4) return;
-      const q = p * 4;
-      img.data[q] = img.data[q] * 0.25 + c[0] * 0.75;
-      img.data[q + 1] = img.data[q + 1] * 0.25 + c[1] * 0.75;
-      img.data[q + 2] = img.data[q + 2] * 0.25 + c[2] * 0.75;
+      if (this.zbuf[p] < depth - (links ? 2.5 : 0.4)) return;
+      const q = p * 4, a = links ? 0.6 : 0.75;
+      img.data[q] = img.data[q] * (1 - a) + c[0] * a;
+      img.data[q + 1] = img.data[q + 1] * (1 - a) + c[1] * a;
+      img.data[q + 2] = img.data[q + 2] * (1 - a) + c[2] * a;
     };
     const seg = (x0, y0, x1, y1) => {
       if (!onGreen(x0, y0) || !onGreen(x1, y1)) return;
-      const h0 = hole.heightAt(x0, y0), h1 = hole.heightAt(x1, y1);
+      let h0 = hole.heightAt(x0, y0), h1 = hole.heightAt(x1, y1);
+      if (links) { h0 = refH + (h0 - refH) * EXAG; h1 = refH + (h1 - refH) * EXAG; }
       // split each yard into short pieces so the colour follows the slope
       const n = 4;
       for (let k = 0; k < n; k++) {
@@ -280,7 +285,7 @@ export class Renderer {
         const ha = h0 + (h1 - h0) * ta, hb = h0 + (h1 - h0) * tb;
         const a = cam.project(xa, ya, ha + 0.02, W), b = cam.project(xb, yb, hb + 0.02, W);
         if (!a || !b) continue;
-        const c = contourColor(((ha + hb) / 2 - refH) * 36);   // yards -> inches
+        const c = links ? [235, 245, 255] : contourColor(((ha + hb) / 2 - refH) * 36);   // yards -> inches
         const dx = b[0] - a[0], dy = b[1] - a[1], m = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))));
         if (m > 400) continue;
         const thick = 0.025 / Math.min(a[2], b[2]) * cam.f > 1.5 || W > 900;

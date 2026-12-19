@@ -87,6 +87,7 @@ const S = {
   view: null, cam: null, viewYaw: 0, turnKey: null,
   aimYaw: 0, club: 0, swing: new Swing(),
   anim: null, banner: null, pending: [],
+  gridStyle: localStorage.getItem("fw386-gridstyle") === "contour" ? "contour" : "links",
   showMap: localStorage.getItem("fw386-map") !== "0", mapTimer: 0, menuOpen: false, hud: [], cardBottom: 100, bigMap: localStorage.getItem("fw386-bigmap") === "1", dragMap: false, showGrid: localStorage.getItem("fw386-grid") !== "0", showCard: false, overhead: null,
   remoteAim: null, remoteClub: null, waitingShot: false, shotFired: false,
   menuBg: null, notice: null, buttons: [],
@@ -493,7 +494,7 @@ function renderView() {
   S.cam = shotCamera(S.hole, bx, by, S.aimYaw, putting, VH);
   const vc = viewCam(S.cam), VW = SW * VS, VHH = VH * VS;
   const img = renderer.render(S.hole, vc);
-  if (putting && S.showGrid) renderer.drawGreenGrid(img, S.hole, vc, S.hole.heightAt(...S.hole.pin));
+  if (putting && S.showGrid) renderer.drawGreenGrid(img, S.hole, vc, S.gridStyle === "links" ? S.hole.heightAt(bx, by) : S.hole.heightAt(...S.hole.pin), S.gridStyle);
   vctx.putImageData(img, 0, 0);
   // every ball still in play, including your own when it's in view: white
   for (const q of st.players) {
@@ -689,7 +690,7 @@ window.addEventListener("keydown", (e) => {
   else if (k === "u" || k === "U") takeMulligan();
   else if (k === "Tab") { e.preventDefault(); S.showCard = !S.showCard; }
   else if (k === "l" || k === "L") { toggleLine(); }
-  else if (k === "d" || k === "D") { if (!isPutter(S.club)) setShape({ "0": -1, "-1": 1, "1": 0 }[String(S.shape || 0)]); }
+  else if (k === "d" || k === "D") { if (!isPutter(S.club)) setShape({ "0": -1, "-1": 1, "1": 2, "2": 0 }[String(S.shape || 0)]); }
   else if (k === "g" || k === "G") toggleGrid();
   else if (k === "v" || k === "V") { if (myTurn()) renderView(); }
   else if (k === "Enter") nextHole();
@@ -772,20 +773,22 @@ function update(dt) {
   }
 }
 
-// Links 386 shot shapes: Draw starts right of the aim line and curves back left, Fade the
-// opposite.  Picked per shot (D cycles them); every turn starts on Straight.
-const SHAPES = [[-1, "Draw"], [0, "Straight"], [1, "Fade"]];
-function setShape(v) { if (myTurn() && S.swing.state === "idle") { S.shape = v; play("tick"); } }
+// Links 386 shot types: Draw starts right of the aim line and curves back left, Fade the
+// opposite, Chip is a short low running shot (about 20 yards with a lob wedge, 50 with a
+// long iron at full power).  Picked per shot (D cycles them); every turn starts on Straight.
+const SHAPES = [[-1, "Draw"], [0, "Straight"], [1, "Fade"], [2, "Chip"]];
+const CHIP_REACH = (club) => Math.max(8, Math.min(25, 10 + (13 - club) * 1.3));   // full-chip carry, yd
+function setShape(v) { if (myTurn() && S.swing.state === "idle") { S.shape = v === 2 && S.club < 4 ? 0 : v; play("tick"); } }
 function drawShapeButtons() {
   if (!myTurn() || isPutter(S.club)) return;
   const idle = S.swing.state === "idle";
-  SHAPES.forEach(([v, label], i) =>
-    button(label, 424, 334 + i * 22, 56, 18, () => setShape(v), idle || (S.shape || 0) === v, (S.shape || 0) === v ? "gold" : "dark"));
+  SHAPES.filter(([v]) => v !== 2 || S.club >= 4).forEach(([v, label], i) =>
+    button(label, 424, 318 + i * 22, 56, 18, () => setShape(v), idle || (S.shape || 0) === v, (S.shape || 0) === v ? "gold" : "dark"));
 }
 function fireShot() {
   // send the raw snap-line miss; the server applies difficulty and overswing
   S.socket.emit("shot", { pid: S.state.turn, club: S.club, yaw: S.aimYaw, power: S.swing.power / 100, accuracy: S.swing.acc,
-                          shape: isPutter(S.club) ? 0 : (S.shape || 0) });
+                          shape: isPutter(S.club) || (S.shape === 2 && S.club < 4) ? 0 : (S.shape || 0) });
   S.waitingShot = true; S.shotFired = true;
 }
 
@@ -1100,7 +1103,13 @@ function toggleGrid() {
   localStorage.setItem("fw386-grid", S.showGrid ? "1" : "0");
   if (S.view && S.state && S.state.turn !== null && isPutter(S.club)) renderView();
 }
+function toggleGridStyle() {
+  S.gridStyle = S.gridStyle === "links" ? "contour" : "links";
+  localStorage.setItem("fw386-gridstyle", S.gridStyle);
+  if (S.view && S.state && S.state.turn !== null) renderView();
+}
 function drawContourLegend() {
+  if (S.gridStyle === "links") return;
   const st = S.state;
   const mine = S.myPids.has(st.turn), club = mine ? S.club : (S.remoteClub ?? S.club);
   if (!S.showGrid || !isPutter(club) || !S.hole) return;
@@ -1257,7 +1266,7 @@ function drawChatAndVoice() {
 
 // ---- menu popup
 function drawMenu() {
-  const w = 220, h = 346, x = (SW - w) / 2, y = 56;
+  const w = 220, h = 374, x = (SW - w) / 2, y = 50;
   rrect(x, y, w, h, 4, "rgba(9,18,30,0.95)");
   ctx.fillStyle = GOLD; ctx.fillRect(x, y, w, 3);
   text("MENU", x + 12, y + 12, GOLD, FONT(8));
@@ -1269,7 +1278,8 @@ function drawMenu() {
     ["Face the pin  (F)", facePin, canAim],
     [`Hole map: ${S.showMap ? "on" : "off"}  (M)`, toggleMap],
     [`Large hole map: ${S.bigMap ? "on" : "off"}`, toggleBigMap],
-    [`Contour grid: ${S.showGrid ? "on" : "off"}  (G)`, toggleGrid],
+    [`Green grid: ${S.showGrid ? "on" : "off"}  (G)`, toggleGrid],
+    [`Grid style: ${S.gridStyle === "links" ? "Links 386 lines" : "height colours"}`, toggleGridStyle],
     [`Graphics: ${GFX === "classic" ? "classic 386" : "enhanced"}`, toggleGraphics],
     [`Chat: ${S.chatStyle === "fade" ? "fading lines" : "text box window"}`, () => setChatStyle(S.chatStyle === "fade" ? "window" : "fade")],
     [`Swing: ${S.swingStyle === "links" ? "hold and release (Links 386)" : "three clicks"}`, () => setSwingStyle(S.swingStyle === "links" ? "three" : "links"), S.swing.state === "idle"],
@@ -1375,7 +1385,8 @@ function drawAimMarker() {
   const club = mine ? S.club : (S.remoteClub ?? S.club);
   const d = Math.hypot(S.hole.pin[0] - bx, S.hole.pin[1] - by);
   const poleDist = mine ? S.aimDist : S.remoteAimDist;   // the spot picked on the map or green, if any
-  const reach = !isPutter(club) ? Math.max(3, poleDist ?? Math.min(d, CLUBS[club][1])) : Math.max(0.5, poleDist ?? d);
+  const full = mine && S.shape === 2 ? CHIP_REACH(club) : CLUBS[club][1];   // a chip's full carry is short
+  const reach = !isPutter(club) ? Math.max(3, poleDist ?? Math.min(d, full)) : Math.max(0.5, poleDist ?? d);
   let tx = bx + Math.sin(yaw) * reach, ty = by + Math.cos(yaw) * reach;
   tx = Math.min(Math.max(tx, 0), S.hole.W - 1); ty = Math.min(Math.max(ty, 0), S.hole.L - 1);
   const pr = S.cam.project(tx, ty, S.hole.heightAt(tx, ty), SW);

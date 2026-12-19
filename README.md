@@ -28,13 +28,13 @@ Then open http://localhost:3000. To test multiplayer by yourself, open a second 
 |---|---|---|
 | Swing (Links 386 style, the default) | **Hold Space** for the backswing, **let go** to set power, **press** again at the snap line | Hold the round gauge, let go, tap at the snap line |
 | Swing (three clicks, Menu → Swing) | **Space**: start → set **power** → hit the **snap line** | Tap the round gauge three times |
-| Draw / Straight / Fade | **D** cycles them | The three buttons beside the gauge |
+| Draw / Straight / Fade / Chip | **D** cycles them | The buttons beside the gauge |
 | Aim | Click in the view, or click/drag on the hole map to place the aiming marker; **←/→** to nudge (hold Shift for fine) | Tap the view, or tap/drag on the map |
 | Rotate 15° left / right | **Q / E** | ↺ ↻ on the gauge |
 | Face the pin again | **F** | Menu |
 | Take a mulligan (when allowed) | **U** | Mulligan button |
 | Change club | **↑/↓** | **+ / −** on the gauge |
-| Hole map / Scorecard / Contour grid | **M** / **Tab** / **G** | Menu / Scorecard / Menu |
+| Hole map / Scorecard / Green grid | **M** / **Tab** / **G** | Menu / Scorecard / Menu |
 | Menu (map, grid, leave the game) | **Esc** | Menu |
 | Putting line (Wuss only) | **L** | Show line |
 | Next hole (host) | **Enter** | Next hole button |
@@ -65,7 +65,9 @@ The 3D view is drawn the way Links drew it: one still picture for each shot, red
 
 The swing works the way Links 386 does: press and hold to wind the backswing, let go at the power you want, then press once more as the meter comes down to the snap line. If you hold past the top, the meter keeps going into the red overswing zone, and at 120% it starts down on its own. Menu → **Swing** switches to three clicks instead (start, power, snap), and the game remembers your choice.
 
-**Shot shapes.** Like Links 386, every full shot can be a **Draw**, **Straight** or **Fade** (the buttons beside the gauge, or **D**). A draw starts about 2° right of where you aim and curves back left, finishing about 5 yards left of the aim line with a driver or 7 iron and 3 with a wedge; a fade does the opposite. Use them to bend the ball around trees or doglegs. Each turn starts on Straight.
+**Shot types.** Like Links 386, every full shot can be a **Draw**, **Straight**, **Fade** or (with irons and wedges) a **Chip** (the buttons beside the gauge, or **D** to cycle). A draw starts about 2° right of where you aim and curves back left, finishing about 5 yards left of the aim line with a driver or 7 iron and 3 with a wedge; a fade does the opposite. Use them to bend the ball around trees or doglegs. A **Chip** is a short, low swing that lands and runs: a full chip goes about 20 yards with a lob wedge, 30 with a pitching wedge, 40 with a 7 iron and 50 with a 4 iron, so, as in Links, you pick the distance mostly with the club. Chips are also more forgiving of a mistimed snap. Each turn starts on Straight.
+
+**Sidehill lies.** As in Links 386, a ball above your feet draws (curves left) and a ball below your feet fades: about 3 to 4 yards on a 7 iron from a 4% side slope.
 
 The meter's speed depends on the club. It runs fastest for the driver (and the Devastator) and slows evenly with each shorter club, about 6.2% per club: the 7 iron swings at 57% of driver speed and the lob wedge at 26%. Putters are much slower still, at 18%, for a fine touch on the greens.
 
@@ -149,7 +151,7 @@ Each name posts one card per tournament. The host (on the device that created th
 
 Make a **birdie or better** and you earn the **Devastator** for the next hole. It's a bonus driver that carries **300 yards** at 100%, 50 more than the regular driver, and about 360 at 120%. The hole opens with an announcement, the club shows in red in your panel, and its shots fly with an orange trail. It's picked for you on the tee when the hole is long enough. It lasts for that one hole, so make another birdie to keep it. A birdie on the last hole doesn't carry over.
 
-**Contour grid (every difficulty).** When you have the putter out, grid lines one yard apart are draped over the putting surface, colored by height compared with the cup, like Links 2001: blue and purple are lower, green is level with the cup, and yellow, orange and pink are higher. A color scale on the left runs from 12 inches below the cup (−12") to 12 above (+12"), with an arrow at your ball's height and your lie underneath. Putts are aimed with a red-and-white striped pole and a white line from the ball. **Drag the pole anywhere on the green**: a yellow arrow at its foot points downhill at that spot, longer on steeper ground and labeled with the slope (for example 1.8%), and a tag above it shows its distance from your ball. Other players see the pole move as you drag it. Turn it on or off with **G** or the **Grid** button; the game remembers your choice.
+**Green grid (every difficulty).** When you have the putter out, grid lines one yard apart are draped over the putting surface. The default is the **Links 386 style**: plain white lines with the green's rise and fall exaggerated three times (measured from your ball), so you read the break the way Links players did, by looking at the squares between the ball and the hole. Level ground gives straight, even lines; where the lines tilt and drop to one side, the putt breaks that way, and the break adds up over every square the ball crosses, most of all near the hole where the ball is slow. Menu → **Grid style** switches to **height colours** (like Links 2001): the lines are coloured by height compared with the cup (blue and purple lower, green level with the cup, yellow, orange and pink higher), with a colour scale on the left from 12 inches below the cup to 12 above. Putts are aimed with a red-and-white striped pole and a white line from the ball. **Drag the pole anywhere on the green**: a yellow arrow at its foot points downhill at that spot, longer on steeper ground and labeled with the slope (for example 1.8%), and a tag above it shows its distance from your ball. Other players see the pole move as you drag it. Turn it on or off with **G** or the **Grid** button; the game remembers your choice.
 
 **Wuss perk: the putting line.** Players on Wuss get a **Show line** button (or press **L**) when putting. It draws the curve the ball will actually roll from where you're aiming, bending with the slope, at the suggested power: yellow if it misses, blue when it drops. A blue ring shows where to aim and dotted blue shows the holing line until you're on it, and the line says how much power to use. The game works it out with the same physics the server uses, so following it sinks the putt (as long as the third click lands in the perfect zone). The choice is remembered for next time.
 
@@ -157,11 +159,11 @@ Make a **birdie or better** and you earn the **Devastator** for the next hole. I
 
 | Putter | 100% rolls (flat green) | Best for |
 |---|---|---|
-| Short putter | 21 ft (7 yds) | tap-ins and short putts, with fine control |
-| Mid putter | 45 ft (15 yds) | most putts |
-| Long putter | 90 ft (30 yds) | lag putts from across the green |
+| Short putter | 20 ft | tap-ins and short putts, with fine control (2 ft per tick on the meter) |
+| Mid putter | 50 ft | most putts (5 ft per tick) |
+| Long putter | 100 ft | lag putts from across the green (10 ft per tick, like Links 386's putting marks) |
 
-Power is a share of that distance, so 50% with the mid putter rolls about 22 feet on flat ground. On the green the game picks the shortest putter that comfortably reaches; use **+ / −** (or ↑/↓) to switch. The gauge shows which one you have, for example "Mid · 45 ft". Uphill putts need more and downhill putts less, so read the grid and the slope arrow.
+Power is a share of that distance, so 50% with the mid putter rolls about 25 feet on flat ground. On the green the game picks the shortest putter that comfortably reaches; use **+ / −** (or ↑/↓) to switch. The gauge shows which one you have, for example "Mid · 50 ft". Uphill putts need more and downhill putts less, so read the grid and the slope arrow.
 
 ## Putting it on GoDaddy (same routine as Family Game Night)
 

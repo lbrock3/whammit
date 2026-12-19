@@ -47,8 +47,9 @@ export const CLUBS = [
   ["6 Iron", 167, 14.5, 6230, 30], ["7 Iron", 156, 16.5, 7100, 33], ["8 Iron", 145, 18.5, 8000, 36],
   ["9 Iron", 133, 21.0, 8650, 39], ["P Wedge", 120, 24.5, 9300, 42], ["S Wedge", 95, 29.0, 10000, 48],
   ["L Wedge", 75, 33.0, 10400, 53],
-  // three putters: a full stroke rolls 7, 15 or 30 yards (21, 45 or 90 ft) on a flat green
-  ["Short putter", 7, 0, 0, 0], ["Mid putter", 15, 0, 0, 0], ["Long putter", 30, 0, 0, 0],
+  // three putters: a full stroke rolls 20, 50 or 100 ft on a flat medium green, so each tick
+  // on the meter (10%) is 2, 5 or 10 ft - Links 386 counts 10 ft per mark on the long putter
+  ["Short putter", 20 / 3, 0, 0, 0], ["Mid putter", 50 / 3, 0, 0, 0], ["Long putter", 100 / 3, 0, 0, 0],
 ];
 export const FIRST_PUTTER = CLUBS.length - 3;
 export const PUTTER = CLUBS.length - 1;            // the long putter
@@ -209,9 +210,11 @@ export function suggestClub(dist, lie, hasDevastator = false, hole = null) {
 // shape: Links 386's Draw / Straight / Fade.  -1 = draw (starts right of the aim line and
 // curves back left), +1 = fade (starts left, curves right), 0 = straight.
 export const SHAPE_START = 1.8, SHAPE_TILT = 0.13;
+export const SIDEHILL = 1.0;
+export const CHIP_SPEED = 0.42;   // a full chip's ball speed, as a share of the club's full swing     // spin-axis tilt (rad) per unit of side slope
 export function launchFor(club, accuracy, shape = 0) {
   const acc = Math.max(-45, Math.min(45, accuracy));
-  shape = Math.max(-1, Math.min(1, Math.round(shape) || 0));
+  shape = Math.max(-1, Math.min(1, Math.round(shape) || 0));   // (2 = chip is handled before here)
   const face = -acc * 0.20;                         // face angle to target, deg (+ = open/right)
   const path = -acc * 0.06;                         // club path follows a little
   const start = (0.8 * face + 0.2 * path - SHAPE_START * shape) * Math.PI / 180;
@@ -237,12 +240,24 @@ export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed
   const explode = lie === SAND && (name === "S Wedge" || name === "L Wedge");
   if (explode) { mult = 0.85; spinMult = 0.55; dLaunch = 4; }
   const pwr = Math.max(0.02, power * mult * (1 + rng.uniform(-jitter, jitter)));
-  const f = speedFrac(club, pwr);
+  // Links 386's Chip: a short, low, punchy swing - the meter runs the same, but a full chip
+  // only goes a third of the club's speed, launches lower and spins less, so it lands and runs.
+  // Pick the distance with the club (a lob wedge chip barely rolls, a 7 iron chip runs).
+  const chip = shape === 2;
+  const f = chip ? CHIP_SPEED * Math.min(1.1, 0.82 + 0.03 * (13 - club)) * Math.sqrt(pwr) : speedFrac(club, pwr);   // chip distance roughly follows the power
   const v0 = tab.vFull * f;
-  const rpm = tab.rpm * f * spinMult * (1 + rng.uniform(-0.04, 0.04));
-  const launch = tab.launch + dLaunch;
+  const rpm = tab.rpm * f * spinMult * (chip ? 0.5 : 1) * (1 + rng.uniform(-0.04, 0.04));
+  const launch = (tab.launch + dLaunch) * (chip ? 0.75 : 1);
 
-  const { start: off, tilt } = launchFor(club, accuracy, shape);
+  let { start: off, tilt } = launchFor(club, chip ? accuracy * 0.5 : accuracy, chip ? 0 : shape);
+  // Sidehill lies, as in Links 386: with the ball above your feet (ground rising to the right
+  // of the aim line, for a right-hander) it draws; below your feet it fades.  About 3 yards
+  // of curve on a 150-yard shot from a 4% side slope.
+  if (lie !== TEE) {
+    const [gx, gy] = hole.gradientAt(sx, sy);
+    const side = gx * Math.cos(yaw) - gy * Math.sin(yaw);      // rise per yard to the right
+    tilt -= SIDEHILL * Math.max(-0.15, Math.min(0.15, side));
+  }
   const ca = Math.cos(off), sa = Math.sin(off);
   const aim = [ax * ca + ay * sa, -ax * sa + ay * ca];
   const ground = (x, y) => hole.inside(sx + x, sy + y) ? hole.heightAt(sx + x, sy + y) : -50;
