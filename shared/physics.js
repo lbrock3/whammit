@@ -208,12 +208,12 @@ export function suggestClub(dist, lie, hasDevastator = false, hole = null) {
 // more with long clubs (little spin loft) than with wedges.
 export function launchFor(club, accuracy) {
   const acc = Math.max(-45, Math.min(45, accuracy));
-  const face = -acc * 0.30;                         // face angle to target, deg (+ = open/right)
+  const face = -acc * 0.20;                         // face angle to target, deg (+ = open/right)
   const path = -acc * 0.06;                         // club path follows a little
   const start = (0.8 * face + 0.2 * path) * Math.PI / 180;
   const ftp = face - path;                          // face to path, deg
   const sl = CLUBS[club][4] || 30;
-  const tilt = Math.atan2(ftp, sl) * 1.2;           // spin-axis tilt, rad (+ = slice)
+  const tilt = Math.atan2(ftp, sl) * 0.8;           // spin-axis tilt, rad (+ = slice)
   return { start, tilt };
 }
 
