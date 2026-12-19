@@ -61,7 +61,7 @@ The 3D view is drawn the way Links drew it: one still picture for each shot, red
 2. **Second click**, at the top, sets the **power**. 100% is the club's full distance (shown in the panel). You can keep going into the red zone up to **120%** for extra distance.
 3. **Third click**, at the bottom, is the **snap line**. Right on it sends the ball straight. Early **hooks** it left; late **slices** it right.
 
-The meter's speed depends on the club. It runs fastest for the driver (and the Devastator) and slows evenly with each shorter club, about 6.2% per club: the 7 iron swings at 57% of driver speed and the lob wedge at 26%. Putters are much slower still, at 10%, for a fine touch on the greens.
+The meter's speed depends on the club. It runs fastest for the driver (and the Devastator) and slows evenly with each shorter club, about 6.2% per club: the 7 iron swings at 57% of driver speed and the lob wedge at 26%. Putters are much slower still, at 13%, for a fine touch on the greens.
 
 The meter moves at the same speed on the way back (after the first click) and on the way down (after the second).
 
