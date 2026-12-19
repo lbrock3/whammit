@@ -1,6 +1,6 @@
 // Just Tap It In browser client.
 import { Course, GREEN, FRINGE, SAND, TERRAIN_NAMES, BASE_COLORS } from "/shared/course.js";
-import { CLUBS, PUTTER, DEVASTATOR, SURFACE, suggestClub, suggestPutter, isPutter, putterReach } from "/shared/physics.js";
+import { CLUBS, PUTTER, DEVASTATOR, SURFACE, suggestClub, suggestPutter, isPutter, putterReach, simulateShot } from "/shared/physics.js";
 import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, MULLIGAN_RULES, cleanSettings, describeSettings, mulligansLeft } from "/shared/settings.js";
 import { findPuttLine } from "/shared/puttline.js";
 const DEV_RED = "#e01818";
@@ -47,9 +47,9 @@ function depthAt(sx, sy) {
 // ------------------------------------------------------------ swing meter
 // The meter runs at the driver's speed for the Devastator and driver and slows
 // evenly with each shorter club (about 6.2% per club: 7 iron 57%, lob wedge 26%).
-// Putters are much slower still, at 13%, for a fine touch on the greens.
+// Putters are much slower still, at 18%, for a fine touch on the greens.
 function meterSpeed(club) {
-  if (isPutter(club)) return 0.13;
+  if (isPutter(club)) return 0.18;
   return 1 - 0.8 * Math.max(0, club - 1) / 13;
 }
 class Swing {
@@ -1283,14 +1283,39 @@ function drawPuttLine() {
   if (!S.showLine || !lineAllowed() || S.anim || !S.cam) return;
   const line = currentPuttLine();
   if (!line) return;
-  ctx.fillStyle = line.holed ? "#7fe0ff" : "#ffd23f";
-  line.path.forEach(([x, y, z], k) => {
-    if (k % 2) return;
+  // The ball's real roll from where the putter is aimed now, at the suggested power: it bends
+  // with the slope, so the player can see the break and steer the curve into the cup.
+  const p = S.state.players[S.state.turn];
+  const aimKey = JSON.stringify([S.puttLineKey, S.aimYaw.toFixed(4), line.power]);
+  if (S.aimRollKey !== aimKey) {
+    const r = simulateShot(S.hole, p.ball, S.aimYaw, S.club, line.power, 0, [0, 0], 0);
+    S.aimRoll = { path: r.path, holed: r.outcome === "holed" }; S.aimRollKey = aimKey;
+  }
+  const onLine = Math.abs(angDiff(S.aimYaw, line.yaw)) < 0.002;
+  // the holing line, dotted, while the aim is elsewhere
+  if (!onLine && line.holed) {
+    ctx.fillStyle = "rgba(127,224,255,0.7)";
+    line.path.forEach(([x, y, z], k) => {
+      if (k % 3) return;
+      const pr = S.cam.project(x, y, z + 0.02, SW);
+      if (!pr || pr[0] < 0 || pr[0] >= SW || pr[1] < 0 || pr[1] >= VH) return;
+      if (depthAt(pr[0], pr[1]) < pr[2] - 0.5) return;
+      ctx.beginPath(); ctx.arc(pr[0], pr[1], Math.max(1, 0.025 / pr[2] * S.cam.f), 0, 7); ctx.fill();
+    });
+  }
+  // the curve the ball would take, drawn as a solid line along the green
+  ctx.strokeStyle = S.aimRoll.holed ? "#7fe0ff" : "#ffd23f";
+  ctx.lineWidth = 2.5; ctx.lineJoin = "round"; ctx.lineCap = "round";
+  ctx.beginPath();
+  let pen = false;
+  for (const [x, y, z] of S.aimRoll.path) {
     const pr = S.cam.project(x, y, z + 0.02, SW);
-    if (!pr || pr[0] < 0 || pr[0] >= SW || pr[1] < 0 || pr[1] >= VH) return;
-    if (depthAt(pr[0], pr[1]) < pr[2] - 0.5) return;
-    ctx.beginPath(); ctx.arc(pr[0], pr[1], Math.max(1.2, 0.035 / pr[2] * S.cam.f), 0, 7); ctx.fill();
-  });
+    const vis = pr && pr[0] > -SW && pr[0] < 2 * SW && pr[1] > -VH && pr[1] < 2 * VH &&
+      !(pr[0] >= 0 && pr[0] < SW && pr[1] >= 0 && pr[1] < VH && depthAt(pr[0], pr[1]) < pr[2] - 0.5);
+    if (!vis) { pen = false; continue; }
+    if (pen) ctx.lineTo(pr[0], pr[1]); else { ctx.moveTo(pr[0], pr[1]); pen = true; }
+  }
+  ctx.stroke();
   const [bx, by] = S.state.players[S.state.turn].ball;
   const tx = bx + Math.sin(line.yaw) * line.dist, ty = by + Math.cos(line.yaw) * line.dist;
   const ar = S.cam.project(tx, ty, S.hole.heightAt(tx, ty) + 0.02, SW);
@@ -1324,7 +1349,8 @@ function drawAimMarker() {
   const x = pr[0], y = Math.min(pr[1], VH - 4);
   if (isPutter(club)) {
     const ball = S.cam.project(bx, by, S.hole.heightAt(bx, by) + 0.02, SW);
-    if (ball) {
+    // with the putting line on, the curved roll replaces the straight aim line
+    if (ball && !(mine && S.showLine && lineAllowed())) {
       ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(Math.max(-SW, Math.min(2 * SW, ball[0])), Math.min(ball[1], VH + 200)); ctx.lineTo(x, y); ctx.stroke();
     }

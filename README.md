@@ -61,7 +61,7 @@ The 3D view is drawn the way Links drew it: one still picture for each shot, red
 2. **Second click**, at the top, sets the **power**. 100% is the club's full distance (shown in the panel). You can keep going into the red zone up to **120%** for extra distance.
 3. **Third click**, at the bottom, is the **snap line**. Right on it sends the ball straight. Early **hooks** it left; late **slices** it right.
 
-The meter's speed depends on the club. It runs fastest for the driver (and the Devastator) and slows evenly with each shorter club, about 6.2% per club: the 7 iron swings at 57% of driver speed and the lob wedge at 26%. Putters are much slower still, at 13%, for a fine touch on the greens.
+The meter's speed depends on the club. It runs fastest for the driver (and the Devastator) and slows evenly with each shorter club, about 6.2% per club: the 7 iron swings at 57% of driver speed and the lob wedge at 26%. Putters are much slower still, at 18%, for a fine touch on the greens.
 
 The meter moves at the same speed on the way back (after the first click) and on the way down (after the second).
 
@@ -143,7 +143,7 @@ Make a **birdie or better** and you earn the **Devastator** for the next hole. I
 
 **Contour grid (every difficulty).** When you have the putter out, grid lines one yard apart are draped over the putting surface, colored by height compared with the cup, like Links 2001: blue and purple are lower, green is level with the cup, and yellow, orange and pink are higher. A color scale on the left runs from 12 inches below the cup (−12") to 12 above (+12"), with an arrow at your ball's height and your lie underneath. Putts are aimed with a red-and-white striped pole and a white line from the ball. **Drag the pole anywhere on the green**: a yellow arrow at its foot points downhill at that spot, longer on steeper ground and labeled with the slope (for example 1.8%), and a tag above it shows its distance from your ball. Other players see the pole move as you drag it. Turn it on or off with **G** or the **Grid** button; the game remembers your choice.
 
-**Wuss perk: the putting line.** Players on Wuss get a **Show line** button (or press **L**) when putting. It draws the ball's exact path into the cup, puts a blue ring where to aim, and says how much power to use. The game works it out with the same physics the server uses, so following it sinks the putt (as long as the third click lands in the perfect zone). The choice is remembered for next time.
+**Wuss perk: the putting line.** Players on Wuss get a **Show line** button (or press **L**) when putting. It draws the curve the ball will actually roll from where you're aiming, bending with the slope, at the suggested power: yellow if it misses, blue when it drops. A blue ring shows where to aim and dotted blue shows the holing line until you're on it, and the line says how much power to use. The game works it out with the same physics the server uses, so following it sinks the putt (as long as the third click lands in the perfect zone). The choice is remembered for next time.
 
 ### Three putters
 
