@@ -225,9 +225,11 @@ The importer:
 
 Use `--dem-bbox xmin,ymin,xmax,ymax` if your TIFF has no geographic tags.
 
-**Real tree positions (optional):** add `--canopy naip.tif` with a 4-band USDA NAIP aerial photo of the same box (public domain; from the USGS `USGSNAIPPlus` ImageServer `exportImage` with `bandIds=0,1,2,3`). Trees are found from the photo's infrared band: lone trees and small clumps are placed where they really stand (big round crowns become oaks), woods are filled with pines on pine straw, and no random trees are added.
+**Real tree positions (optional):** add `--canopy naip.tif` with a 4-band USDA NAIP aerial photo of the same box (public domain; from the USGS `USGSNAIPPlus` ImageServer `exportImage` with `bandIds=0,1,2,3`). Trees are found from the photo's infrared band: lone trees and small clumps are placed where they really stand (big round crowns become oaks), woods are filled with pines on pine straw, and no random trees are added. For a darker or greener photo, add `--canopy-auto` (trees are judged against the photo's own fairways); `--canopy-oaks 0.85` makes the woods mostly hardwoods, and `--canopy-clear 3` keeps crowns a few yards off the mown grass with a clear lane off each tee.
 
 **Bowden Golf Course (Macon, GA):** built the same way from OpenStreetMap, a 1.5-metre 3DEP tile and a NAIP aerial photo for the trees. OpenStreetMap is missing hole 12 and most hole lines start at the forward tees, so `tools/bowden_prep.py` first adds hole 12 (par 3) and moves each hole's start back to its back tee using the scorecard yardages. That makes it par 72 and about 6,270 yards.
+
+**Woodland Country Club (Carmel, IN):** OpenStreetMap has all 18 holes. Built with `--utm-zone 16 --canopy naip.tif --canopy-auto --canopy-oaks 0.85 --canopy-clear 3`. It's a private club, so the same care as Augusta below applies.
 
 **Augusta National:** the course is a real, trademarked club. Keep `courses/augusta_national.json` out of a public GitHub repo (use a private repo for deploying), and don't advertise it on a public site. The data comes from OpenStreetMap contributors (ODbL) and USGS 3DEP (public domain).
 

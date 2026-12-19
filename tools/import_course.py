@@ -198,21 +198,38 @@ class DEM:
 class Canopy:
     """Tree canopy from a 4-band (R, G, B, near-infrared) aerial photo such as USDA NAIP:
     leaves are bright in infrared and darker than turf in visible light."""
-    def __init__(self, path, utm_zone, bbox):
+    def __init__(self, path, utm_zone, bbox, fairways=None):
         import tifffile
         from scipy import ndimage
         a = tifffile.imread(path).astype(np.float32)
         if a.ndim != 3 or a.shape[2] < 4:
             sys.exit("--canopy needs a 4-band image (red, green, blue, near-infrared).")
+        h, w = a.shape[:2]
+        x0, y0, x1, y1 = bbox
+        self.sx, self.sy, self.x0, self.y0, self.zone = (x1 - x0) / w, (y1 - y0) / h, x0, y1, utm_zone
         r, g, b, nir = a[..., 0], a[..., 1], a[..., 2], a[..., 3]
         ndvi = (nir - r) / (nir + r + 1e-6)
-        m = (ndvi > 0.15) & ((r + g + b) / 3 < 115)
+        br = (r + g + b) / 3
+        if fairways:
+            # photos differ in exposure and season: judge trees against this photo's own fairways.
+            # Trees are darker than mown turf and much more textured.
+            fw = np.zeros((h, w), bool)
+            for ring in fairways:
+                X, Y = latlon_to_utm(np.array([p[1] for p in ring]), np.array([p[0] for p in ring]), utm_zone)
+                cs, rs = (X - x0) / self.sx, (y1 - Y) / self.sy
+                rr, cc = np.mgrid[max(0, int(rs.min())):min(h, int(rs.max()) + 1), max(0, int(cs.min())):min(w, int(cs.max()) + 1)]
+                if rr.size:
+                    fw[rr, cc] |= point_in_poly(cc + 0.5, rr + 0.5, list(zip(cs, rs)))
+            mean = ndimage.uniform_filter(br, 5)
+            tex = np.sqrt(np.maximum(ndimage.uniform_filter(br * br, 5) - mean * mean, 0))
+            tex = ndimage.uniform_filter(tex, 7)
+            b10, t50 = np.percentile(br[fw], 10), np.percentile(tex[fw], 50)
+            m = (ndvi > 0.12) & (br < b10 - 6) & ((tex > t50 * 1.6) | (br < b10 - 30))
+        else:
+            m = (ndvi > 0.15) & (br < 115)
         m = ndimage.binary_opening(m, np.ones((3, 3), bool))
         m = ndimage.binary_closing(m, np.ones((5, 5), bool))
         self.m = m
-        h, w = m.shape
-        x0, y0, x1, y1 = bbox
-        self.sx, self.sy, self.x0, self.y0, self.zone = (x1 - x0) / w, (y1 - y0) / h, x0, y1, utm_zone
 
     def sample(self, lon, lat):
         X, Y = latlon_to_utm(lat, lon, self.zone)
@@ -222,11 +239,15 @@ class Canopy:
         return self.m[r, c]
 
 
-def canopy_trees(C, ter, tee, rng):
+def canopy_trees(C, ter, tee, rng, oaks=0.25, clear=0.0, aim=None):
     """Turn a canopy mask on a hole's grid into trees: lone trees and small clumps where they
-    really stand, woods filled with trees on pine straw."""
+    really stand, woods filled with trees (on pine straw where they're mostly pines).
+    oaks: share of hardwoods.  clear: yards kept between crowns and mown grass, and with aim
+    (the green) a clear lane straight off the tee."""
     from scipy import ndimage
     C = C & ((ter == ROUGH) | (ter == STRAW))
+    if clear > 0:
+        C = ndimage.binary_erosion(C, np.ones((3, 3), bool))      # photo crowns + shadows run large
     lab, n = ndimage.label(C, np.ones((3, 3), bool))
     out = []
     if not n:
@@ -242,12 +263,12 @@ def canopy_trees(C, ter, tee, rng):
             if math.hypot(x - tee[0], y - tee[1]) < 10:
                 continue
             rad = float(np.clip(math.sqrt(area / math.pi), 1.8, 6.0))
-            oak = rad > 3.6 and rng.random() < 0.7
+            oak = rng.random() < oaks if oaks > 0.5 else (rad > 3.6 and rng.random() < 0.7)
             th = 10 + 6 * rng.random() if oak else 16 + 11 * rng.random()
             out.append([round(x, 1), round(y, 1), round(th, 1), round(rad if oak else min(rad, 3.6), 1), 1 if oak else 0])
             continue
         ys, xs = np.nonzero(lab == k)
-        if area > 1200:
+        if area > 1200 and oaks < 0.5:
             ter[ys, xs] = STRAW
         y0, y1, x0, x1 = ys.min() / RES, ys.max() / RES, xs.min() / RES, xs.max() / RES
         for yy in np.arange(y0 + 3, y1, 6.0):
@@ -258,10 +279,27 @@ def canopy_trees(C, ter, tee, rng):
                     continue
                 if math.hypot(jx - tee[0], jy - tee[1]) < 10:
                     continue
-                oak = rng.random() < 0.25
+                oak = rng.random() < oaks
                 th = 10 + 6 * rng.random() if oak else 16 + 11 * rng.random()
                 rad = 4.0 + 2 * rng.random() if oak else 2.6 + rng.random()
                 out.append([round(float(jx), 1), round(float(jy), 1), round(th, 1), round(rad, 1), 1 if oak else 0])
+    if clear > 0:
+        short = (ter == FAIRWAY) | (ter == TEE) | (ter == GREEN) | (ter == FRINGE)
+        dist = ndimage.distance_transform_edt(~short) / RES
+        keep = []
+        ux, uy = (aim[0] - tee[0], aim[1] - tee[1]) if aim else (0, 1)
+        un = math.hypot(ux, uy) or 1
+        ux, uy = ux / un, uy / un
+        for t in out:
+            r_, c_ = min(int(t[1] * RES), ter.shape[0] - 1), min(int(t[0] * RES), ter.shape[1] - 1)
+            if dist[r_, c_] < clear + t[3] * 0.5:
+                continue
+            dx, dy = t[0] - tee[0], t[1] - tee[1]
+            along, lat = dx * ux + dy * uy, abs(dx * uy - dy * ux)
+            if aim and 0 < along < 45 and lat < 12:
+                continue
+            keep.append(t)
+        out = keep
     return out
 
 
@@ -420,7 +458,8 @@ def build(args):
     canopy = None
     if args.canopy:
         cb = [float(v) for v in (args.canopy_bbox or args.dem_bbox).split(",")]
-        canopy = Canopy(args.canopy, args.utm_zone, cb)
+        canopy = Canopy(args.canopy, args.utm_zone, cb,
+                        [ring for k, ring in areas if k == FAIRWAY] if args.canopy_auto else None)
 
     out_holes = []
     for props, line in holes:
@@ -521,13 +560,14 @@ def build(args):
 
         # trees from OSM points, plus a scattering inside mapped woods
         extra = []
-        for lon_, lat_ in trees:
+        for lon_, lat_ in (trees if canopy is None else []):   # the photo already has these trees
             tx_, ty_ = frame_pts(*frame.to_xy(lon_, lat_))
             if 1 < tx_ < W - 1 and 1 < ty_ < L - 1:
                 extra.append([round(float(tx_), 1), round(float(ty_), 1), 20.0, 3.2])
         rng = np.random.default_rng(n)
         if canopy is not None and dem is not None:
-            extra += canopy_trees(canopy.sample(lon, lat), ter, (tee_x, tee_y), rng)
+            extra += canopy_trees(canopy.sample(lon, lat), ter, (tee_x, tee_y), rng, args.canopy_oaks,
+                                  args.canopy_clear, (end_x, end_y) if args.canopy_clear > 0 else None)
         if wood.any():
             for y in np.arange(3, L, 7.0):
                 for x in np.arange(3, W, 7.0):
@@ -606,6 +646,12 @@ def main():
     ap.add_argument("--canopy", help="4-band aerial photo (USDA NAIP: red, green, blue, infrared) covering the "
                     "same box as the DEM: trees go where the real ones are, instead of random ones")
     ap.add_argument("--canopy-bbox", help="xmin,ymin,xmax,ymax of the --canopy image in UTM metres (default: --dem-bbox)")
+    ap.add_argument("--canopy-oaks", type=float, default=0.25,
+                    help="share of hardwoods in the photo's woods (0.25 = mostly pines; 0.85 for an oak/maple course)")
+    ap.add_argument("--canopy-clear", type=float, default=0.0,
+                    help="yards kept between tree crowns and mown grass, plus a clear lane off each tee")
+    ap.add_argument("--canopy-auto", action="store_true",
+                    help="judge trees against this photo's own fairways (for darker or greener photos)")
     ap.add_argument("--mapped-trees-only", action="store_true",
                     help="don't generate trees in unmapped rough")
     args = ap.parse_args()
