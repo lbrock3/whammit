@@ -12,7 +12,8 @@ body { font-family: Inter, "Segoe UI", Verdana, sans-serif; -webkit-user-select:
 /* 4:3 stage scaled to fit the window */
 #stage { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
          width: min(100vw, calc(100vh * 4 / 3)); aspect-ratio: 4 / 3; }
-#game { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+#game { width: 100%; height: 100%; display: block; image-rendering: pixelated;
+        touch-action: none; -webkit-touch-callout: none; }   /* no page zoom/scroll or iOS callout while swinging */
 
 #overlay { position: fixed; inset: 0; display: flex; overflow-y: auto; padding: 8px 0; box-sizing: border-box;
            font-size: clamp(12px, 1.9vmin, 15px); }

@@ -588,8 +588,8 @@ function drawMullAsk() {
   rrect(x, y, w, 50, 4, "rgba(9,18,30,0.92)");
   text("Take a mulligan and hit it again?", SW / 2, y + 6, WHITE, FONT(10), "center");
   const left = a.left === Infinity ? "" : ` (${a.left} left)`;
-  button(`Mulligan${left}  [U]`, x + 10, y + 22, 120, 20, mullAskTake, !a.sent, "gold");
-  button("Keep shot  [Enter]", x + 140, y + 22, 100, 20, mullAskKeep, !a.sent, "dark");
+  button(`Mulligan${left}${TOUCH ? "" : "  [U]"}`, x + 10, y + 22, 120, 20, mullAskTake, !a.sent, "gold");
+  button(`Keep shot${TOUCH ? "" : "  [Enter]"}`, x + 140, y + 22, 100, 20, mullAskKeep, !a.sent, "dark");
 }
 
 const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
@@ -721,6 +721,9 @@ window.addEventListener("keyup", (e) => {
   if (e.key === " " || e.key === "Spacebar") swingRelease();
 });
 window.addEventListener("pointerup", () => { if (S.mode === "play") swingRelease(); });
+window.addEventListener("pointercancel", () => { if (S.mode === "play") swingRelease(); });   // iPad/iPhone gestures
+// touch screens (iPad, phones): name the gauge, not keys, in the hints
+const TOUCH = matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 1;
 window.addEventListener("keydown", (e) => {
   if (S.mode !== "play") return;
   const tag = document.activeElement && document.activeElement.tagName;
@@ -1262,8 +1265,9 @@ function drawGauge() {
   let label;
   if (myTurn() || (mine && sw.state !== "idle" && sw.state !== "done"))
     label = S.swingStyle === "links"
-      ? { idle: isPutter(club) ? "Hold Space or the gauge to putt" : "Hold Space or the gauge to swing", back: "Let go to set power", down: "Press at the snap line", done: "" }[sw.state]
-      : { idle: isPutter(club) ? "Drag the pole to read the slope" : "Space or tap the gauge to swing", back: "Tap to set power", down: "Tap at the snap line", done: "" }[sw.state];
+      ? { idle: TOUCH ? (isPutter(club) ? "Hold the gauge to putt" : "Hold the gauge to swing") : isPutter(club) ? "Hold Space or the gauge to putt" : "Hold Space or the gauge to swing",
+          back: "Let go to set power", down: TOUCH ? "Tap at the snap line" : "Press at the snap line", done: "" }[sw.state]
+      : { idle: isPutter(club) ? "Drag the pole to read the slope" : TOUCH ? "Tap the gauge to swing" : "Space or tap the gauge to swing", back: "Tap to set power", down: "Tap at the snap line", done: "" }[sw.state];
   else if (mine) label = "...";
   else label = `${st.players[st.turn].name} is swinging`;
   if (label) {
