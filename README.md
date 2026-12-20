@@ -231,7 +231,7 @@ Use `--dem-bbox xmin,ymin,xmax,ymax` if your TIFF has no geographic tags.
 
 **Woodland Country Club (Carmel, IN):** OpenStreetMap has all 18 holes. Built with `--utm-zone 16 --canopy naip.tif --canopy-auto --canopy-oaks 0.95 --canopy-clear 3`. It's a private club, so the same care as Augusta below applies.
 
-**Augusta National greens:** rebuilt with `--green-mean 0.025 --green-smooth 1.5 --pin-max-slope 0.03`. Augusta's greens average about 2.5% slope (a Tour green is about 1.5%), with tiers, swales and false fronts; their real lidar shapes are kept and scaled to that average, so they average 2.6% here with steeper spots up to ~4.5%. On Tournament-speed greens (stimp 14) a ball won't stop on the steepest parts, as at the Masters. Holes are cut on spots under 3%.
+**Augusta National greens:** rebuilt with `--green-mean 0.045 --green-smooth 1.5 --pin-max-slope 0.03`: each green keeps its real lidar shape (tiers, ridges, false fronts) at full strength, and only the steepest few are softened a little (to no less than about 75%). The 16th's diagonal ridge, for example, is 6-8% between a flatter lower front-left tier and the upper back-right, as measured. On Tournament-speed greens (stimp 14) a ball won't stop on the steep parts, as at the Masters. Holes are cut only on spots under 3%.
 
 **Greens show their break:** greens are shaded as if their slopes were twelve times steeper (fringes four times), so rises, swales and tilt are visible from the putting view and on the hole map.
 

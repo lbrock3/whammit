@@ -303,7 +303,7 @@ def canopy_trees(C, ter, tee, rng, oaks=0.25, clear=0.0, aim=None):
     return out
 
 
-def tame_greens(H, ter, max_tilt=0.025, p90_target=0.035, p99_target=0.065, smooth=2.0, mean_target=0.0):
+def tame_greens(H, ter, max_tilt=0.025, p90_target=0.035, p99_target=0.065, smooth=2.0, mean_target=0.0, detail=1.0):
     """Lidar greens carry small bumps and steep collar banks: smooth each green,
     then scale its contours (and overall tilt) down only as far as needed so the
     slopes are puttable.  Heights are in yards on the RES grid."""
@@ -337,6 +337,11 @@ def tame_greens(H, ter, max_tilt=0.025, p90_target=0.035, p99_target=0.065, smoo
         if mean_target > 0:
             # keep the green's real shape (tiers, ridges, false fronts) and scale the whole
             # surface so its average slope matches the target
+            if detail < 1.0:
+                # keep the big shapes (tiers, ridges, false fronts: several yards across) and
+                # quiet the small bumps
+                low = box_blur(hs, 4 * RES)
+                hs = low + detail * (hs - low)
             core = mm & (box_blur(mm.astype(np.float32), RES) > 0.99)   # leave out the collar bank
             gy, gx = np.gradient(hs, 1.0 / RES)
             mean_s = float(np.hypot(gx, gy)[core if core.sum() > 20 else mm].mean())
@@ -561,7 +566,7 @@ def build(args):
             H = dem.sample(lon, lat).astype(np.float32)
             H = box_blur(H, 1)
             if not args.raw_greens:
-                H = tame_greens(H, ter, args.green_tilt, args.green_p90, args.green_p99, args.green_smooth, args.green_mean)
+                H = tame_greens(H, ter, args.green_tilt, args.green_p90, args.green_p99, args.green_smooth, args.green_mean, args.green_detail)
         else:
             H = np.zeros((rows, cols), dtype=np.float32)
         H -= H.min()
@@ -674,6 +679,8 @@ def main():
     ap.add_argument("--green-smooth", type=float, default=2.0, help="yards of smoothing before taming (default 2)")
     ap.add_argument("--green-mean", type=float, default=0.0,
                     help="instead of capping slopes, keep each green's real shape and scale it to this average slope (e.g. 0.026)")
+    ap.add_argument("--green-detail", type=float, default=1.0,
+                    help="with --green-mean: how much of the small bumps (under ~4 yd) to keep (e.g. 0.4)")
     ap.add_argument("--pin-max-slope", type=float, default=0.0, help="only cut holes where the green is flatter than this (e.g. 0.03)")
     ap.add_argument("--canopy-oaks", type=float, default=0.25,
                     help="share of hardwoods in the photo's woods (0.25 = mostly pines; 0.85 for an oak/maple course)")
