@@ -95,6 +95,16 @@ const S = {
   showLine: localStorage.getItem("fw386-line") === "1", puttLine: null, puttLineKey: null,
 };
 window.__fairway = S;   // handy for debugging in the browser console
+// The height you can really see (iPhone Safari's 100vh runs under its toolbars): the stage is
+// sized from it so the whole 4:3 picture fits in landscape.
+function fitStage() {
+  const h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+  document.documentElement.style.setProperty("--app-h", `${Math.round(h)}px`);
+}
+fitStage();
+window.addEventListener("resize", fitStage);
+window.visualViewport?.addEventListener("resize", fitStage);
+window.addEventListener("orientationchange", () => setTimeout(fitStage, 250));
 window.__fairwaySetupTurn = (p) => setupTurn(p);   // used by the screenshot tests
 
 // ------------------------------------------------------------ networking

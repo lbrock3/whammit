@@ -10,8 +10,12 @@ body { font-family: Inter, "Segoe UI", Verdana, sans-serif; -webkit-user-select:
        touch-action: manipulation; color: #fff; }
 
 /* 4:3 stage scaled to fit the window */
-#stage { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+/* dvh = the height actually visible: on iPhones 100vh runs under Safari's toolbars, which
+   cut off the top and bottom of the game in landscape.  Insets keep clear of the notch. */
+#stage { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
          width: min(100vw, calc(100vh * 4 / 3)); aspect-ratio: 4 / 3; }
+#stage { width: min(calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)),
+                    calc((var(--app-h, 100vh) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * 4 / 3)); }
 #game { width: 100%; height: 100%; display: block; image-rendering: pixelated;
         touch-action: none; -webkit-touch-callout: none; }   /* no page zoom/scroll or iOS callout while swinging */
 
