@@ -3,6 +3,7 @@ import { Course, GREEN, FRINGE, SAND, TERRAIN_NAMES, BASE_COLORS } from "/shared
 import { CLUBS, PUTTER, DEVASTATOR, SURFACE, suggestClub, suggestPutter, isPutter, putterReach, simulateShot } from "/shared/physics.js";
 import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, MULLIGAN_RULES, SCORING, TAP_INS, HOLE_SETS, cleanSettings, describeSettings, mulligansLeft, skinsResult } from "/shared/settings.js";
 import { findPuttLine } from "/shared/puttline.js";
+import { planDrive } from "/shared/drive_plan.js";
 const DEV_RED = "#e01818";
 import { Renderer, Camera, shotCamera, renderOverhead, contourColor, CONTOUR_STOPS } from "./render.js";
 import { RendererPlus } from "./render_plus.js";
@@ -531,6 +532,19 @@ function setupTurn(p) {
     }
   }
   S.club = putting ? suggestPutter(d, S.hole) : suggestClub(d + dh, lie, !!p.devastator, S.hole);
+  // the drive's default aim: the ideal landing spot (the widest fairway, as close as it gets,
+  // clear of trouble, in today's wind).  If it's a shorter drive, the gauge marks the power.
+  S.drivePlan = null;
+  if (!putting && drive) {
+    try {
+      const plan = planDrive(S.hole, p.ball, S.club, S.state.wind, S.aimYaw);
+      if (plan) {
+        S.aimYaw = plan.yaw;
+        S.aimDist = Math.min(plan.dist, clubMax());
+        S.drivePlan = { yaw: plan.yaw, power: plan.power, club: S.club };
+      }
+    } catch (e) { console.warn(e); }
+  }
   S.swing.reset();
   S.remoteAim = null; S.remoteClub = null; S.waitingShot = false; S.shotFired = false;
   renderView();
@@ -1374,6 +1388,9 @@ function idealPower() {
   if (!st || st.phase !== "playing" || !myTurn() || S.anim || !S.hole) return null;
   const p = st.players[st.turn], [bx, by] = p.ball, [px, py] = S.hole.pin;
   const d = Math.hypot(px - bx, py - by), putt = isPutter(S.club);
+  // the planned drive, while its aim and club are kept: full power, or less when the fairway runs out
+  const dp = S.drivePlan;
+  if (dp && p.strokes === 0 && dp.club === S.club && Math.abs(dp.yaw - S.aimYaw) < 1e-6 && (S.shape || 0) === 0) return Math.round(dp.power * 100);
   if (S.club === DEVASTATOR || (!putt && d > CLUBS[S.club][1] * 1.15)) return null;
   const shape = putt || (S.shape === 2 && S.club < 4) ? 0 : (S.shape || 0);
   const key = JSON.stringify([st.hole, p.ball, S.hole.pin, S.club, S.aimYaw.toFixed(3), shape, st.wind]);
