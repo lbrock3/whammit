@@ -608,6 +608,39 @@ function mullAskTake() {
   });
   setTimeout(() => { if (S.mullAsk === a) S.mullAsk = null; }, 5000);
 }
+// A mulligan can also be taken while the ball is still flying or rolling (U, or the button):
+// the shot is cut short and the ball goes back.  Returns the player who may take it, or null.
+function earlyMullPid() {
+  if (S.mullAsk || !(S.anim || (S.banner && S.banner[2]))) return null;
+  const pid = S.anim ? S.anim.m.pid : S.lastShotPid;
+  if (pid === null || pid === undefined || !S.myPids.has(pid)) return null;
+  if (S.pending.some(x => x.t === "shot")) return null;            // someone else has already hit
+  const ps = [...S.pending].reverse().find(x => x.t === "state");
+  const st = ps ? ps.st : S.state;
+  return st && st.phase === "playing" && st.mulliganFor === pid ? pid : null;
+}
+function earlyMulligan() {
+  const pid = earlyMullPid();
+  if (pid === null || S.earlyMullSent) return false;
+  S.earlyMullSent = true;
+  S.socket.emit("mulligan", { pid }, (ok) => {
+    S.earlyMullSent = false;
+    if (!ok) return;
+    // stop the shot where it is; the queued states from it are replaced by the mulligan's
+    S.anim = null; S.banner = null; S.lastShotPid = null; S.mullAsk = null;
+    S.pending = S.pending.filter(x => x.t !== "state");
+    S.turnKey = null;
+  });
+  return true;
+}
+function drawEarlyMull() {
+  const pid = earlyMullPid();
+  if (pid === null) return;
+  const ps = [...S.pending].reverse().find(x => x.t === "state"), st = ps ? ps.st : S.state, q = st.players[pid];
+  const n = mulligansLeft(st.settings, q.mullHole, q.mulligans);
+  const left = Number.isFinite(n) ? ` (${n})` : "";
+  button(`Mulligan${left}${TOUCH ? "" : "  [U]"}`, SW / 2 - 70, SH - 54, 140, 20, earlyMulligan, !S.earlyMullSent, "gold");
+}
 function mullAskKeep() { if (S.mullAsk && !S.mullAsk.sent) S.mullAsk = null; }
 function drawMullAsk() {
   const a = S.mullAsk;
@@ -757,6 +790,7 @@ window.addEventListener("keydown", (e) => {
   const tag = document.activeElement && document.activeElement.tagName;
   if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
   const k = e.key;
+  if ((k === "u" || k === "U") && earlyMulligan()) return;
   if (S.mullAsk) {
     if (k === "u" || k === "U") mullAskTake();
     else if (k === "Enter" || k === "Escape" || k === " " || k === "Spacebar") { e.preventDefault(); mullAskKeep(); }
@@ -953,6 +987,7 @@ function draw() {
   if (S.mullAsk) drawMullAsk();
   else if (S.banner) drawBanner(S.banner[0], 150);
   else if (S.devBanner) drawBanner(S.devBanner[0], 150, "rgba(150,20,10,0.9)");
+  drawEarlyMull();
   if (st && !busy() && (S.showCard || st.phase === "hole_done" || st.phase === "round_done")) drawScorecard();
   if (S.menuOpen) drawMenu();
   // the chat window and typing box are page elements on top of the canvas: step aside for the menu
