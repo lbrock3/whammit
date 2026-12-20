@@ -593,7 +593,7 @@ function maybeAskMulligan() {
   if (S.pending.some(x => x.t === "shot")) return;          // someone else has already hit
   const ps = [...S.pending].reverse().find(x => x.t === "state");
   const st = ps ? ps.st : S.state;
-  if (!st || st.phase !== "playing" || st.mulliganFor !== pid) return;
+  if (!st || st.phase === "lobby" || st.mulliganFor !== pid) return;   // a tap-in that ended the hole can still be replayed
   const q = st.players[pid];
   S.mullAsk = { pid, text: S.lastBanner, left: mulligansLeft(st.settings, q.mullHole, q.mulligans), sent: false };
 }
@@ -617,7 +617,7 @@ function earlyMullPid() {
   if (S.pending.some(x => x.t === "shot")) return null;            // someone else has already hit
   const ps = [...S.pending].reverse().find(x => x.t === "state");
   const st = ps ? ps.st : S.state;
-  return st && st.phase === "playing" && st.mulliganFor === pid ? pid : null;
+  return st && st.phase !== "lobby" && st.mulliganFor === pid ? pid : null;
 }
 function earlyMulligan() {
   const pid = earlyMullPid();

@@ -146,6 +146,9 @@ export class Game {
   }
 
   finishHole() {
+    // a tap-in can still be taken back with a mulligan, so remember how things stood
+    if (this.lastShot && this.lastShot.tapIn)
+      this.lastShot.finish = { honors: this.honors.slice(), devNext: this.players.map(p => p.devastatorNext) };
     this.turn = null;
     for (const p of this.players) {
       p.scores.push(p.strokes);
@@ -200,6 +203,7 @@ export class Game {
     else if (!this.condSeed && this.dist(p) * 3 < (TAP_INS[this.settings.tapins] || TAP_INS.off).feet && p.strokes + 1 < MAX_STROKES) {
       // close enough for a tap-in: one more stroke and the ball is in
       p.strokes += 1; p.holed = true; tapIn = true;
+      this.lastShot.tapIn = true;
       msg = `Tapped in: ${scoreName(p.strokes, h.par)}`;
     }
     else if (p.strokes >= MAX_STROKES) { p.holed = true; p.pickedUp = true; p.strokes = MAX_STROKES; msg = "Picked up"; }
@@ -213,14 +217,22 @@ export class Game {
   // Can this player take back the shot they just hit?
   canMulligan(pid) {
     const p = this.players[pid], ls = this.lastShot;
-    return !!(p && ls && ls.pid === pid && this.phase === "playing" && !p.holed &&
-              mulligansLeft(this.settings, p.mullHole || 0, p.mulligans || 0) > 0);
+    // a shot that was tapped in can be taken back, even when the tap-in finished the hole
+    const ok = ls && ls.tapIn ? (this.phase === "playing" || ls.finish) : (this.phase === "playing" && !p.holed);
+    return !!(p && ls && ls.pid === pid && ok && mulligansLeft(this.settings, p.mullHole || 0, p.mulligans || 0) > 0);
   }
 
   mulligan(pid) {
     if (!this.canMulligan(pid)) return false;
     const p = this.players[pid], ls = this.lastShot;
+    if (ls.finish) {   // the tap-in ended the hole: reopen it
+      for (const q of this.players) q.scores.pop();
+      this.players.forEach((q, i) => { q.devastatorNext = ls.finish.devNext[i]; });
+      this.honors = ls.finish.honors;
+      this.phase = "playing";
+    }
     p.ball = ls.ball; p.lie = ls.lie; p.strokes = ls.strokes;
+    p.holed = false; p.pickedUp = false;
     p.mullHole = (p.mullHole || 0) + 1;
     p.mulligans = (p.mulligans || 0) + 1;
     this.turn = pid;
