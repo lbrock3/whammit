@@ -348,7 +348,8 @@ const courseCache = new Map();
 async function loadCourse(file) {
   if (!courseCache.has(file)) {
     courseCache.set(file, (async () => {
-      const spec = await (await fetch(`/courses/${encodeURIComponent(file)}`)).json();
+      const v = (S.courses || []).find(c => c.file === file)?.v;
+      const spec = await (await fetch(`/courses/${encodeURIComponent(file)}${v ? `?v=${v}` : ""}`)).json();
       return new Course(spec).prepare();
     })());
   }

@@ -32,8 +32,10 @@ function listCourses() {
   for (const f of fs.readdirSync(COURSE_DIR).sort()) {
     if (!f.endsWith(".json")) continue;
     try {
-      const spec = JSON.parse(fs.readFileSync(path.join(COURSE_DIR, f), "utf8"));
-      out.push({ file: f, name: spec.name, holes: spec.holes.length, pars: spec.holes.map(h => h.par) });
+      const text = fs.readFileSync(path.join(COURSE_DIR, f), "utf8"), spec = JSON.parse(text);
+      // version tag so browsers fetch a rebuilt course instead of a cached copy
+      const v = crypto.createHash("sha1").update(text).digest("hex").slice(0, 10);
+      out.push({ file: f, name: spec.name, holes: spec.holes.length, pars: spec.holes.map(h => h.par), v });
     } catch (e) { console.log(`Could not read course ${f}: ${e.message}`); }
   }
   return out;
