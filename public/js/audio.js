@@ -58,6 +58,10 @@ export function play(name) {
     case "splash":
       noise(0.6, "lowpass", 900, (g, t) => { g.setValueAtTime(0.7, t); g.exponentialRampToValueAtTime(0.001, t + 0.6); });
       break;
+    case "rattle":   // the ball clattering off the back of the cup
+      [[520, 0], [380, 0.05], [610, 0.09]].forEach(([f, d]) => tone(f, 0.05, 0.22, "triangle", d));
+      noise(0.12, "bandpass", 1800, (g, t) => { g.setValueAtTime(0.3, t); g.exponentialRampToValueAtTime(0.001, t + 0.12); });
+      break;
     case "tree":
       noise(0.3, "highpass", 2500, (g, t) => { g.setValueAtTime(0.35, t); g.exponentialRampToValueAtTime(0.001, t + 0.3); });
       break;

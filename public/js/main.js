@@ -616,6 +616,7 @@ function finishAnim() {
     text = isPutter(m.club) ? `${m.lieName}  -  ${d(r.total)}`
       : `${m.lieName}  -  ${d(r.carry)} in the air, ${d(r.total)} total`;
     if (r.hitTree) { text = "Hit a tree!  " + text; play("tree"); }
+    if (r.bounceOut) { text = "Way too hard - it bounced out of the cup!  " + text; play("rattle"); }
     text += m.toPin >= 20 ? `  -  ${Math.round(m.toPin)} yds to pin` : `  -  ${Math.round(m.toPin * 3)} ft to pin`;
     if (m.scoreMsg) text += "  -  " + m.scoreMsg;
     if (m.tapIn) play("cup");

@@ -24,6 +24,7 @@ export const G = 10.73;                 // yd/s^2
 const DT = 1 / 90;                      // output sample spacing (s)
 const SUB = 2;                          // integration sub-steps per sample
 export const CUP_R = 0.059;             // yd (4.25 in cup)
+const CAPTURE_SPEED = 1.75;             // yd/s: faster than this and the ball won't stay in
 export const MPH = 0.4889;              // yd/s per mph
 const YD = 0.9144;                      // m per yd
 const BALL_R = 0.021335 / YD;           // ball radius in yd
@@ -440,7 +441,7 @@ function roll(hole, res, x, y, vx, vy, start, wx = null, wy = null, plow = false
   const [px, py] = hole.pin;
   if (wx === null) { wx = -vy / BALL_R; wy = vx / BALL_R; }   // a putt: rolling from the start
   let t = 0, step = 0;
-  let rolling = false;
+  let rolling = false, bounced = false;
   while (t < 40) {
     const ter = hole.terrainAt(x, y);
     if (ter === null || ter === WATER) {
@@ -484,17 +485,42 @@ function roll(hole, res, x, y, vx, vy, start, wx = null, wy = null, plow = false
       if (sp > 0.05 && nvx * vx + nvy * vy < 0 && Math.hypot(sax, say) < fr) break;
       vx = nvx; vy = nvy;
     }
+    const ox = x, oy = y;
     x += vx * DT; y += vy * DT; t += DT;
-    const d = Math.hypot(x - px, y - py);
     const v = Math.hypot(vx, vy);
-    if (d < CUP_R + 0.01 && v < 1.75) {
+    // closest the ball came to the hole during this step (a fast ball covers more than the cup's width)
+    const sx = x - ox, sy = y - oy, sl = sx * sx + sy * sy;
+    const u = sl > 0 ? Math.max(0, Math.min(1, ((px - ox) * sx + (py - oy) * sy) / sl)) : 1;
+    const cx = ox + sx * u, cy = oy + sy * u, d = Math.hypot(cx - px, cy - py);
+    if (d < CUP_R + 0.01 && v < CAPTURE_SPEED) {
       res.outcome = "holed";
       res.path.push([px, py, hole.heightAt(px, py) - 0.1]);
       res.end = hole.pin.slice();
       res.total = Math.hypot(px - start[0], py - start[1]);
       return;
     }
-    if (d < CUP_R && v < 3.0) {                                // catches the lip
+    if (!bounced && d < CUP_R * 0.8 && v >= CAPTURE_SPEED) {
+      // far too hard: the ball drops in, hits the back of the cup and pops up and out,
+      // knocked a little sideways by how far off centre it came in
+      bounced = true;
+      res.bounceOut = true;
+      const dir = Math.atan2(vx, vy);
+      const side = ((cx - px) * Math.cos(dir) - (cy - py) * Math.sin(dir)) / CUP_R;   // -1..1 across the cup
+      const out = dir + side * 0.45, sp = v * 0.45;
+      res.path.push([cx, cy, hole.heightAt(cx, cy) - 0.03]);
+      // the hop: up off the back edge, a couple of inches high, landing just past the hole
+      const hopH = Math.min(0.09, 0.025 + 0.008 * v), hopL = Math.min(0.6, 0.12 + 0.06 * v);
+      const bx0 = px + Math.sin(dir) * CUP_R, by0 = py + Math.cos(dir) * CUP_R;
+      for (let k = 1; k <= 8; k++) {
+        const f = k / 8, hx = bx0 + Math.sin(out) * hopL * f, hy = by0 + Math.cos(out) * hopL * f;
+        res.path.push([hx, hy, hole.heightAt(hx, hy) + hopH * 4 * f * (1 - f)]);
+      }
+      x = bx0 + Math.sin(out) * hopL; y = by0 + Math.cos(out) * hopL;
+      vx = Math.sin(out) * sp; vy = Math.cos(out) * sp;
+      rolling = true; t += 0.15;
+      continue;
+    }
+    if (Math.hypot(x - px, y - py) < CUP_R && v < 3.0) {      // catches the lip
       const ang = Math.atan2(y - py, x - px);
       vx += Math.cos(ang) * 0.4; vy += Math.sin(ang) * 0.4;
       vx *= 0.92; vy *= 0.92;
@@ -528,7 +554,7 @@ export function shotToWire(res) {
     path: pts.map(([a, b, c]) => [r2(a), r2(b), r2(c)]),
     end: res.end.map(v => Math.round(v * 1000) / 1000),
     outcome: res.outcome, penalty: res.penalty, carry: Math.round(res.carry * 10) / 10,
-    total: Math.round(res.total * 10) / 10, lie: res.lie, hitTree: res.hitTree,
+    total: Math.round(res.total * 10) / 10, lie: res.lie, hitTree: res.hitTree, bounceOut: !!res.bounceOut,
   };
 }
 
