@@ -21,7 +21,7 @@ Then open http://localhost:3000. To test multiplayer by yourself, open a second 
 ## Playing
 
 1. Type your name, pick a course and click **Start a new game**. To share one device, type several names separated by commas and take turns.
-2. Send friends the **game code** (like `FORE-4827`) or the **Copy link** link.
+2. Send friends the 4-digit **game code** (like `4827`) or the **Copy link** link.
 3. When everyone shows up in the list, click **Tee off**.
 
 | Action | Keyboard / mouse | Touch |
@@ -278,3 +278,5 @@ MIT. Imported course data credits OpenStreetMap contributors (ODbL) and USGS 3DE
 **Phones and iPads:** the menus sit outside the 4:3 game picture, so on a narrow screen they fill it and scroll. In portrait the game shows a "turn sideways" hint. On touch screens the hints name the gauge instead of keys, the canvas blocks page zoom/scroll and the iOS long-press menu so a held swing isn't interrupted, and a cancelled touch counts as letting go.
 
 **iPhone landscape:** Safari's toolbars cover part of the window that `100vh` reports, which cut off the top and bottom of the game. The stage is now sized from the height you can actually see (`visualViewport`), and kept clear of the notch with the safe-area insets. For no toolbars at all, use Safari's Share > **Add to Home Screen** and open the game from its icon.
+
+**Kept out of search engines:** every response carries `X-Robots-Tag: noindex, nofollow, noarchive`, the page has the same robots meta tag, and `/robots.txt` lets crawlers in so they can see that and drop the site. (Don't add `Disallow` there: a crawler that can't fetch a page never sees its noindex.)

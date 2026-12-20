@@ -81,6 +81,8 @@ function serveFile(res, file, immutable = false) {
 }
 
 const server = http.createServer((req, res) => {
+  // keep the site out of Google and other search engines (it's a private family game)
+  res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
   const url = new URL(req.url, "http://x");
   let p = decodeURIComponent(url.pathname);
   if (p === "/api/courses") {
@@ -91,6 +93,12 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (p === "/healthz") { res.writeHead(200); res.end("ok"); return; }
+  if (p === "/robots.txt") {
+    // crawlers may fetch pages so they see the noindex and drop them; they're told not to index anything
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    res.end("User-agent: *\nAllow: /\n");
+    return;
+  }
   if (p === "/api/config") {
     // ICE servers for voice chat.  STUN is enough on most home networks; set
     // TURN_URL / TURN_USER / TURN_PASS if some players can't hear each other.
@@ -121,13 +129,13 @@ const server = http.createServer((req, res) => {
 
 const io = new Server(server, { maxHttpBufferSize: 1e6, pingInterval: 20000, pingTimeout: 25000 });
 const rooms = new Map();
-const WORDS = ["FORE", "PINE", "ACE", "EAGLE", "BIRDIE", "PAR", "GREEN", "LINKS", "TEE", "CHIP", "PUTT", "IRON", "WEDGE", "DRIVE"];
-
+// game codes: four digits, 1000-9999 (easy to read out and type on a phone)
 function newCode() {
-  for (;;) {
-    const code = `${WORDS[crypto.randomInt(WORDS.length)]}-${crypto.randomInt(1000, 10000)}`;
+  for (let i = 0; i < 20000; i++) {
+    const code = String(crypto.randomInt(1000, 10000));
     if (!rooms.has(code)) return code;
   }
+  throw new Error("no free game codes");
 }
 const normCode = (c) => String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^([A-Z]+)(\d+)$/, "$1-$2");
 
