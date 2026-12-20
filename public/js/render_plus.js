@@ -4,7 +4,7 @@
 // tree sprites with mipmaps.  Like the classic renderer it draws one still
 // picture per shot, so it can afford the extra work.
 
-import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, PINE, OAK, DOGWOOD, makeRng } from "/shared/course.js";
+import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, PINE, OAK, DOGWOOD, makeRng, greenRelief } from "/shared/course.js";
 import { Renderer } from "./render.js";
 
 // ---- noise
@@ -172,8 +172,8 @@ export class RendererPlus {
       if (t !== SAND && sandB[i] > 0.05) { R *= 0.92; G *= 0.95; }             // longer grass around bunkers
       alb[i * 3] = R * m; alb[i * 3 + 1] = G * m; alb[i * 3 + 2] = B * m;
       const cl = Math.max(0, c - 1), cr = Math.min(cols - 1, c + 1), ru = Math.max(0, r - 1), rd = Math.min(rows - 1, r + 1);
-      const gx = (height[r * cols + cr] - height[r * cols + cl]) / ((cr - cl) / RES);
-      const gy = (height[rd * cols + c] - height[ru * cols + c]) / ((rd - ru) / RES);
+      const [gx, gy] = greenRelief(t, (height[r * cols + cr] - height[r * cols + cl]) / ((cr - cl) / RES),
+                                   (height[rd * cols + c] - height[ru * cols + c]) / ((rd - ru) / RES));
       const nl = Math.hypot(gx, gy, 1);
       const lam = Math.max(0, (-gx * SUN[0] - gy * SUN[1] + SUN[2]) / nl);
       const sh = 1 - 0.78 * occ[i];

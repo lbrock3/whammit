@@ -303,7 +303,7 @@ def canopy_trees(C, ter, tee, rng, oaks=0.25, clear=0.0, aim=None):
     return out
 
 
-def tame_greens(H, ter, max_tilt=0.025, p90_target=0.035, p99_target=0.065):
+def tame_greens(H, ter, max_tilt=0.025, p90_target=0.035, p99_target=0.065, smooth=2.0, mean_target=0.0):
     """Lidar greens carry small bumps and steep collar banks: smooth each green,
     then scale its contours (and overall tilt) down only as far as needed so the
     slopes are puttable.  Heights are in yards on the RES grid."""
@@ -316,7 +316,7 @@ def tame_greens(H, ter, max_tilt=0.025, p90_target=0.035, p99_target=0.065):
     lab, n = ndimage.label(gm)
     out = H.copy()
     rows, cols = H.shape
-    Hs = box_blur(H, 2 * RES)                                    # ~2 yd smoothing
+    Hs = box_blur(H, max(1, int(round(smooth * RES))))          # ~2 yd smoothing by default
     for k in range(1, n + 1):
         m = lab == k
         if m.sum() < 40 * RES * RES:                             # tiny fragments: leave
@@ -334,7 +334,20 @@ def tame_greens(H, ter, max_tilt=0.025, p90_target=0.035, p99_target=0.065):
         dev = hs - plane
         tilt = min(1.0, max_tilt / max(math.hypot(a, b), 1e-6))
         best = None
-        for kk in (1.0, 0.85, 0.7, 0.6, 0.5, 0.42, 0.35, 0.28, 0.22, 0.17, 0.13, 0.1):
+        if mean_target > 0:
+            # keep the green's real shape (tiers, ridges, false fronts) and scale the whole
+            # surface so its average slope matches the target
+            core = mm & (box_blur(mm.astype(np.float32), RES) > 0.99)   # leave out the collar bank
+            gy, gx = np.gradient(hs, 1.0 / RES)
+            mean_s = float(np.hypot(gx, gy)[core if core.sum() > 20 else mm].mean())
+            f = min(1.0, mean_target / max(mean_s, 1e-6))
+            hmean = float(hs[mm].mean())
+            hn = hmean + f * (hs - hmean)
+            gy, gx = np.gradient(hn, 1.0 / RES)
+            sl = np.hypot(gx, gy)[mm]
+            best = (hn, f, np.percentile(sl, 90), np.percentile(sl, 99))
+            tilt = f
+        for kk in (() if best else (1.0, 0.85, 0.7, 0.6, 0.5, 0.42, 0.35, 0.28, 0.22, 0.17, 0.13, 0.1)):
             hn = c + tilt * (plane - c) + kk * dev
             gy, gx = np.gradient(hn, 1.0 / RES)
             s = np.hypot(gx, gy)[mm]
@@ -548,7 +561,7 @@ def build(args):
             H = dem.sample(lon, lat).astype(np.float32)
             H = box_blur(H, 1)
             if not args.raw_greens:
-                H = tame_greens(H, ter)
+                H = tame_greens(H, ter, args.green_tilt, args.green_p90, args.green_p99, args.green_smooth, args.green_mean)
         else:
             H = np.zeros((rows, cols), dtype=np.float32)
         H -= H.min()
@@ -589,6 +602,15 @@ def build(args):
             px_, py_ = frame_pts(*frame.to_xy(best_p[0], best_p[1]))
             if 0 <= px_ < W and 0 <= py_ < L and gmask[int(py_ * RES), int(px_ * RES)]:
                 pins.append([round(float(px_), 1), round(float(py_), 1)])
+        if args.pin_max_slope:
+            # hole locations only where a ball can stop: cut on the flatter parts of the green
+            gy_, gx_ = np.gradient(H, 1.0 / RES)
+            flat = np.hypot(gx_, gy_) <= args.pin_max_slope
+            flat = box_blur(flat.astype(np.float32), RES) > 0.99          # flat for about a yard around
+            if pins and not flat[int(pins[0][1] * RES), int(pins[0][0] * RES)]:
+                pins = []
+            if (inner & flat).sum() > 20:
+                inner = inner & flat
         ys, xs = np.nonzero(inner if inner.sum() > 20 else gmask)
         prng = np.random.default_rng(100 + n)
         for _ in range(400):
@@ -646,6 +668,13 @@ def main():
     ap.add_argument("--canopy", help="4-band aerial photo (USDA NAIP: red, green, blue, infrared) covering the "
                     "same box as the DEM: trees go where the real ones are, instead of random ones")
     ap.add_argument("--canopy-bbox", help="xmin,ymin,xmax,ymax of the --canopy image in UTM metres (default: --dem-bbox)")
+    ap.add_argument("--green-tilt", type=float, default=0.025, help="cap on a green's overall tilt (default 2.5%%)")
+    ap.add_argument("--green-p90", type=float, default=0.035, help="90th-percentile slope a green is scaled to (default 3.5%%)")
+    ap.add_argument("--green-p99", type=float, default=0.065, help="99th-percentile slope a green is scaled to (default 6.5%%)")
+    ap.add_argument("--green-smooth", type=float, default=2.0, help="yards of smoothing before taming (default 2)")
+    ap.add_argument("--green-mean", type=float, default=0.0,
+                    help="instead of capping slopes, keep each green's real shape and scale it to this average slope (e.g. 0.026)")
+    ap.add_argument("--pin-max-slope", type=float, default=0.0, help="only cut holes where the green is flatter than this (e.g. 0.03)")
     ap.add_argument("--canopy-oaks", type=float, default=0.25,
                     help="share of hardwoods in the photo's woods (0.25 = mostly pines; 0.85 for an oak/maple course)")
     ap.add_argument("--canopy-clear", type=float, default=0.0,

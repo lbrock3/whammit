@@ -220,7 +220,7 @@ The importer:
 - uses the mapped **pin** position plus three more spread over each green
 - stores each hole's **dogleg corners**, so tee shots aim down the fairway rather than at the flag through the trees
 - turns **creeks** mapped as lines into water
-- **tames the greens:** lidar greens carry small bumps and steep edge banks, so each green is smoothed, and its tilt and contours are scaled down only as far as needed to make it puttable (about 2.5% typical slope). Add `--raw-greens` to skip this.
+- **tames the greens:** lidar greens carry small bumps and steep edge banks, so each green is smoothed, and its tilt and contours are scaled down only as far as needed to make it puttable (about 2.5% typical slope). Add `--raw-greens` to skip this. Or keep each green's **real shape** (tiers, ridges, false fronts) and scale it to an average slope with `--green-mean 0.025` (`--green-smooth 1.5` keeps finer contours); `--pin-max-slope 0.03` cuts holes only on the flatter parts.
 - when two holes share a number (a par-3 course next door), keeps the longer one
 
 Use `--dem-bbox xmin,ymin,xmax,ymax` if your TIFF has no geographic tags.
@@ -230,6 +230,10 @@ Use `--dem-bbox xmin,ymin,xmax,ymax` if your TIFF has no geographic tags.
 **Bowden Golf Course (Macon, GA):** built the same way from OpenStreetMap, a 1.5-metre 3DEP tile and a NAIP aerial photo for the trees. OpenStreetMap is missing hole 12 and most hole lines start at the forward tees, so `tools/bowden_prep.py` first adds hole 12 (par 3) and moves each hole's start back to its back tee using the scorecard yardages. That makes it par 72 and about 6,270 yards.
 
 **Woodland Country Club (Carmel, IN):** OpenStreetMap has all 18 holes. Built with `--utm-zone 16 --canopy naip.tif --canopy-auto --canopy-oaks 0.95 --canopy-clear 3`. It's a private club, so the same care as Augusta below applies.
+
+**Augusta National greens:** rebuilt with `--green-mean 0.025 --green-smooth 1.5 --pin-max-slope 0.03`. Augusta's greens average about 2.5% slope (a Tour green is about 1.5%), with tiers, swales and false fronts; their real lidar shapes are kept and scaled to that average, so they average 2.6% here with steeper spots up to ~4.5%. On Tournament-speed greens (stimp 14) a ball won't stop on the steepest parts, as at the Masters. Holes are cut on spots under 3%.
+
+**Greens show their break:** greens are shaded as if their slopes were twelve times steeper (fringes four times), so rises, swales and tilt are visible from the putting view and on the hole map.
 
 **Augusta National:** the course is a real, trademarked club. Keep `courses/augusta_national.json` out of a public GitHub repo (use a private repo for deploying), and don't advertise it on a public site. The data comes from OpenStreetMap contributors (ODbL) and USGS 3DEP (public domain).
 

@@ -137,6 +137,17 @@ export async function inflate(bytes) {
 
 // ------------------------------------------------------------ hole
 
+// Greens break on slopes of 1-4%, far too gentle to show in plain hill shading.  Shade
+// greens (and, less, their fringes) as if the slopes were several times steeper, so the
+// break reads at a glance; capped so collar banks don't turn black or white.
+export function greenRelief(t, gx, gy) {
+  const k = t === GREEN ? 12 : t === FRINGE ? 4 : 1;
+  if (k === 1) return [gx, gy];
+  gx *= k; gy *= k;
+  const m = Math.hypot(gx, gy), cap = 0.5;
+  return m > cap ? [gx * cap / m, gy * cap / m] : [gx, gy];
+}
+
 export class Hole {
   constructor(spec, number, seed, { colors = true, raw = null } = {}) {
     this.spec = spec;
@@ -388,8 +399,9 @@ export class Hole {
         // hill shading from the gradient
         const cl = Math.max(0, c - 1), cr = Math.min(cols - 1, c + 1);
         const ru = Math.max(0, r - 1), rd = Math.min(rows - 1, r + 1);
-        const gx = (h[r * cols + cr] - h[r * cols + cl]) / ((cr - cl) / RES);
-        const gy = (h[rd * cols + c] - h[ru * cols + c]) / ((rd - ru) / RES);
+        let gx = (h[r * cols + cr] - h[r * cols + cl]) / ((cr - cl) / RES);
+        let gy = (h[rd * cols + c] - h[ru * cols + c]) / ((rd - ru) / RES);
+        [gx, gy] = greenRelief(t, gx, gy);
         let shade = 1;
         if (t !== WATER) {
           const nl = Math.sqrt(gx * gx + gy * gy + 1);
