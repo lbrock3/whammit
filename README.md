@@ -218,7 +218,7 @@ python3 tools/import_course.py --geojson layout.json --dem elevation.tif --utm-z
 The importer:
 - keeps each hole's real name, par and **yardage measured along the hole**, so doglegs aren't shortened
 - uses the mapped **pin** position plus three more spread over each green
-- stores each hole's **dogleg corners**, so tee shots aim down the fairway rather than at the flag through the trees
+- stores each hole's **dogleg corners**, so the drive on a par 4 or 5 aims down the fairway rather than at the flag through the trees (every other shot, and par-3 tee shots, start aimed at the pin)
 - turns **creeks** mapped as lines into water
 - **tames the greens:** lidar greens carry small bumps and steep edge banks, so each green is smoothed, and its tilt and contours are scaled down only as far as needed to make it puttable (about 2.5% typical slope). Add `--raw-greens` to skip this. Or keep each green's **real shape** (tiers, ridges, false fronts) and scale it to an average slope with `--green-mean 0.025` (`--green-smooth 1.5` keeps finer contours); `--pin-max-slope 0.03` cuts holes only on the flatter parts.
 - when two holes share a number (a par-3 course next door), keeps the longer one
