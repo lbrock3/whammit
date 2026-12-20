@@ -503,6 +503,9 @@ export class Course {
     return this;
   }
 
+  // drop built holes other than this one (a hole holds several large grids)
+  forget(keep) { for (const k of [...this._holes.keys()]) if (k !== keep) this._holes.delete(k); }
+
   hole(i) {
     if (!this._holes.has(i)) {
       const s = this.holeSpecs[i];

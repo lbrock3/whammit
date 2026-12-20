@@ -92,6 +92,8 @@ export class Game {
     this.settings = cleanSettings(settings);
     this.course = new Course(courseSpec, { colors: false });
     await this.course.prepare();
+    // the decompressed grids are kept; the course file's compressed copies aren't needed again
+    for (const h of this.course.holeSpecs) if (h.height_u16_z) { h.height_u16_z = h.terrain_u8_z = "loaded"; }
     this.courseFile = courseFile;
     this.holeIdx = 0;
     for (const p of this.players) { p.scores = []; p.devastator = p.devastatorNext = false; p.mulligans = 0; }
@@ -102,6 +104,7 @@ export class Game {
   get hole() { return this.course.hole(this.holeIdx); }
 
   beginHole() {
+    this.course.forget(this.holeIdx);   // only the hole being played stays built
     const h = this.hole;
     const cr = this.condRand();
     h.pin = h.pins[Math.floor(cr() * h.pins.length)];
@@ -181,7 +184,8 @@ export class Game {
     power = Math.max(0, Math.min(MAX_POWER, Number(power) || 0));
     const rawAcc = Math.max(-25, Math.min(25, Number(accuracy) || 0));
     accuracy = effectiveAccuracy(rawAcc, power, p.difficulty);
-    yaw = Number(yaw) || 0;
+    yaw = Number(yaw);
+    if (!Number.isFinite(yaw)) yaw = 0;
     this.lastShot = { pid, ball: p.ball.slice(), lie: p.lie, strokes: p.strokes };
     shape = isPutter(club) ? 0 : [-1, 0, 1, 2].includes(Math.round(Number(shape))) ? Math.round(Number(shape)) : 0;   // 2 = chip
     if (shape === 2 && club < 4) shape = 0;          // chips are for irons and wedges

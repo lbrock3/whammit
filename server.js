@@ -251,8 +251,9 @@ async function builderApi(req, res, action) {
 const server = http.createServer((req, res) => {
   // keep the site out of Google and other search engines (it's a private family game)
   res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
-  const url = new URL(req.url, "http://x");
-  let p = decodeURIComponent(url.pathname);
+  let url, p;
+  try { url = new URL(req.url, "http://x"); p = decodeURIComponent(url.pathname); }
+  catch { res.writeHead(400); res.end("Bad request"); return; }   // a malformed address must not take the server down
   if (p === "/api/courses") {
     COURSES = listCourses();
     res.writeHead(200, { "Content-Type": "application/json" });
@@ -290,7 +291,7 @@ const server = http.createServer((req, res) => {
   else if (p.startsWith("/courses/")) { base = courseDirFor(path.basename(p)); rel = "/" + path.basename(p); }
   if (rel === "/" || rel === "") rel = "/index.html";
   const file = path.normalize(path.join(base, rel));
-  if (!file.startsWith(base)) { res.writeHead(403); res.end(); return; }
+  if (!file.startsWith(base + path.sep)) { res.writeHead(403); res.end(); return; }
   serveFile(res, file, immutable);
 });
 
@@ -299,10 +300,7 @@ const server = http.createServer((req, res) => {
 const io = new Server(server, { maxHttpBufferSize: 1e6, pingInterval: 20000, pingTimeout: 25000 });
 const rooms = new Map();
 // game codes: four digits, 1000-9999 (easy to read out and type on a phone)
-// A new game gets the family's usual code, 3092, unless a game is already using it.
-const DEFAULT_CODE = "3092";
 function newCode() {
-  if (!rooms.has(DEFAULT_CODE)) return DEFAULT_CODE;
   for (let i = 0; i < 20000; i++) {
     const code = String(crypto.randomInt(1000, 10000));
     if (!rooms.has(code)) return code;
@@ -424,6 +422,8 @@ io.on("connection", (socket) => {
     if (room.game.players.length >= 8) return ack({ ok: false, error: "That game is full (8 players)." });
     const clientId = crypto.randomUUID(), token = crypto.randomUUID();
     room.clients.set(clientId, { token, socketId: null, connected: true });
+    // a lobby whose host has left: the newcomer takes over, so someone can press Start
+    if (!room.host || !room.clients.has(room.host) || !room.clients.get(room.host).connected) room.host = clientId;
     const tj = room.tournament && TOURS.get(room.tournament);
     if (tj && tj.difficulty && tj.difficulty !== "any") difficulty = tj.difficulty;
     room.game.addPlayers(clientId, cleanNames(names), difficulty);
