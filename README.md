@@ -270,3 +270,5 @@ MIT. Imported course data credits OpenStreetMap contributors (ODbL) and USGS 3DE
 **Swing style:** pick *Hold and release (Links 386)* or *Three clicks* on the start screen (or in the Menu during a game). The choice is remembered on that device.
 
 **Aiming pole limit:** clicking or dragging on the hole map (or the green) never puts the aiming pole farther than the selected club can go: a full shot's distance, a full chip, or the putter's reach on this green. Changing club or shot type pulls the pole back in if needed.
+
+**Skins game:** in the lobby, set **Scoring** to *Skins*. Each hole is worth a skin; the one player with the lowest score on the hole wins it, and a tied hole carries its skin over, so the next hole is worth more. The scorecard adds a Skins row (the winner's colour with the number of skins won, or an arrow for a carry) and lists everyone's skins; skins still tied after the last hole go unclaimed. Tournament rounds are always stroke play.

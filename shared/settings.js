@@ -37,18 +37,45 @@ export const MULLIGAN_RULES = {
   unlimited: { label: "Unlimited",    perHole: Infinity, perRound: Infinity },
 };
 
-export const DEFAULT_SETTINGS = { wind: "normal", greens: "medium", firmness: "medium", mulligans: "off" };
+// Scoring: stroke play (lowest total), or skins (each hole is worth a skin; the one player
+// with the lowest score on a hole wins it, and a tied hole carries its skin to the next).
+export const SCORING = {
+  stroke: { label: "Stroke play" },
+  skins:  { label: "Skins" },
+};
+
+export const DEFAULT_SETTINGS = { wind: "normal", greens: "medium", firmness: "medium", mulligans: "off", scoring: "stroke" };
 
 export function cleanSettings(s = {}) {
   s = s || {};
   return { wind: WIND_LEVELS[s.wind] ? s.wind : DEFAULT_SETTINGS.wind,
            greens: GREEN_SPEEDS[s.greens] ? s.greens : DEFAULT_SETTINGS.greens,
            firmness: GREEN_FIRMNESS[s.firmness] ? s.firmness : DEFAULT_SETTINGS.firmness,
-           mulligans: MULLIGAN_RULES[s.mulligans] ? s.mulligans : DEFAULT_SETTINGS.mulligans };
+           mulligans: MULLIGAN_RULES[s.mulligans] ? s.mulligans : DEFAULT_SETTINGS.mulligans,
+           scoring: SCORING[s.scoring] ? s.scoring : DEFAULT_SETTINGS.scoring };
 }
 export const describeSettings = (s, withMulligans = true) =>
   `Wind: ${WIND_LEVELS[s.wind].label} \u00B7 Greens: ${GREEN_SPEEDS[s.greens].label} (stimp ${GREEN_SPEEDS[s.greens].stimp}), ${GREEN_FIRMNESS[s.firmness || "medium"].label.toLowerCase()}` +
-  (withMulligans ? ` \u00B7 Mulligans: ${s.mulligans === "off" ? "none" : MULLIGAN_RULES[s.mulligans].label.toLowerCase()}` : "");
+  (withMulligans ? ` \u00B7 Mulligans: ${s.mulligans === "off" ? "none" : MULLIGAN_RULES[s.mulligans].label.toLowerCase()}` : "") +
+  (s.scoring === "skins" ? " \u00B7 Skins game" : "");
+
+// Skins from the scorecards: for each finished hole, who won it (or null when tied) and how
+// many skins it was worth (1 plus any carried over).  Players without a score on a hole
+// (they joined late) don't take part in it.
+export function skinsResult(players) {
+  const n = Math.max(0, ...players.map(p => p.scores.length));
+  const holes = [], totals = Object.fromEntries(players.map(p => [p.id, 0]));
+  let carry = 0;
+  for (let h = 0; h < n; h++) {
+    carry++;
+    const sc = players.filter(p => h < p.scores.length).map(p => [p.id, p.scores[h]]);
+    const best = Math.min(...sc.map(x => x[1]));
+    const low = sc.filter(x => x[1] === best);
+    if (low.length === 1 && sc.length > 1) { holes.push({ winner: low[0][0], value: carry }); totals[low[0][0]] += carry; carry = 0; }
+    else holes.push({ winner: null, value: carry });
+  }
+  return { holes, totals, carry };
+}
 
 // Mulligans a player has left on this hole, given what they've used.
 export function mulligansLeft(settings, usedHole, usedRound) {

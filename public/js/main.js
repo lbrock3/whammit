@@ -1,7 +1,7 @@
 // Just Tap It In browser client.
 import { Course, GREEN, FRINGE, SAND, TERRAIN_NAMES, BASE_COLORS } from "/shared/course.js";
 import { CLUBS, PUTTER, DEVASTATOR, SURFACE, suggestClub, suggestPutter, isPutter, putterReach, simulateShot } from "/shared/physics.js";
-import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, MULLIGAN_RULES, cleanSettings, describeSettings, mulligansLeft } from "/shared/settings.js";
+import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, MULLIGAN_RULES, SCORING, cleanSettings, describeSettings, mulligansLeft, skinsResult } from "/shared/settings.js";
 import { findPuttLine } from "/shared/puttline.js";
 const DEV_RED = "#e01818";
 import { Renderer, Camera, shotCamera, renderOverhead, contourColor, CONTOUR_STOPS } from "./render.js";
@@ -191,7 +191,7 @@ $("lobby-greens").innerHTML = Object.entries(GREEN_SPEEDS).map(([k, v]) =>
   `<option value="${k}">${v.label} (stimp ${v.stimp})</option>`).join("");
 $("lobby-firm").innerHTML = Object.entries(GREEN_FIRMNESS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
 function sendSettings() {
-  const s = cleanSettings({ wind: $("lobby-wind").value, greens: $("lobby-greens").value, firmness: $("lobby-firm").value, mulligans: $("lobby-mull").value });
+  const s = cleanSettings({ wind: $("lobby-wind").value, greens: $("lobby-greens").value, firmness: $("lobby-firm").value, mulligans: $("lobby-mull").value, scoring: $("lobby-scoring").value });
   localStorage.setItem("fw386-conditions", JSON.stringify(s));
   S.socket.emit("settings", s);
 }
@@ -200,6 +200,8 @@ $("lobby-wind").onchange = sendSettings;
 $("lobby-greens").onchange = sendSettings;
 $("lobby-firm").onchange = sendSettings;
 $("lobby-mull").onchange = sendSettings;
+$("lobby-scoring").innerHTML = Object.entries(SCORING).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
+$("lobby-scoring").onchange = sendSettings;
 $("course").onchange = () => { S.menuBg = null; loadMenuBackground(); };
 
 function leaveGame() {
@@ -321,7 +323,7 @@ function showLobby(info) {
   const canSet = S.isHost && !tour;
   $("lobby-settings-wrap").classList.toggle("hidden", !canSet);
   $("lobby-course-wrap").classList.toggle("hidden", !canSet);
-  if (canSet) { $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-firm").value = conds.firmness; $("lobby-mull").value = conds.mulligans; }
+  if (canSet) { $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-firm").value = conds.firmness; $("lobby-mull").value = conds.mulligans; $("lobby-scoring").value = conds.scoring; }
   $("lobby-course-name").textContent = canSet ? (conds.mulligans !== "off" ? "Rounds with mulligans are just for fun. For an official card, play a tournament round." : "")
     : `Course: ${info.courseName} \u00B7 ${describeSettings(conds)}`;
   $("lobby-tour").classList.toggle("hidden", !tour);
@@ -1579,12 +1581,15 @@ function drawBallFlight() {
 function drawScorecard() {
   const st = S.state, n = st.pars.length, players = st.players;
   const blocks = Math.ceil(n / 9), cols = Math.min(n, 9), cw = 30, rh = 18;
-  const w = 104 + cols * cw + 46, h = 34 + blocks * (rh * (players.length + 2) + 8) + 22;
+  const skins = st.settings && st.settings.scoring === "skins" && !st.tournament ? skinsResult(players) : null;
+  const extra = skins ? 1 : 0;
+  const w = 104 + cols * cw + 46, h = 34 + blocks * (rh * (players.length + 2 + extra) + 8) + 22 + (skins ? 14 : 0);
   const bx = (SW - w) / 2, byy = Math.max(70, (SH - h) / 2 - 30);
   rrect(bx, byy, w, h, 4, "rgba(9,18,30,0.95)");
   ctx.fillStyle = GOLD; ctx.fillRect(bx, byy, w, 3);
   text(`SCORECARD · ${st.courseName.toUpperCase()}`, bx + 12, byy + 11, GOLD, FONT(8));
   if (st.tournament) text(`OFFICIAL · ${st.tournament.name.toUpperCase()}`, bx + w - 12, byy + 11, WHITE, FONT(7), "right");
+  else if (skins) text("SKINS GAME", bx + w - 12, byy + 11, WHITE, FONT(7), "right");
   else if (st.settings && st.settings.mulligans !== "off")
     text(`Mulligans: ${players.map(p => `${p.name} ${p.mulligans || 0}`).join(", ")}`, bx + w - 12, byy + 11, SUB, FONT(7, false), "right");
   hud(bx, byy, w, h);
@@ -1618,8 +1623,29 @@ function drawScorecard() {
       });
       if (tot) text(String(tot), x0 + 92 + holes.length * cw + 6, yy + 4, WHITE, FONT(8));
     });
+    if (skins) {   // who took each hole's skin: their colour and how many it was worth, or a carry arrow
+      const yy = y + rh * (players.length + 2);
+      text("Skins", x0 + 12, yy + 4, GOLD, FONT(8));
+      holes.forEach((hi, j) => {
+        const r = skins.holes[hi], x = x0 + 92 + j * cw;
+        if (!r) return;
+        if (r.winner === null) { text("\u2192", x + cw / 2, yy + 3, SUB, FONT(9), "center"); return; }
+        ctx.fillStyle = PCOL[r.winner % 8]; ctx.beginPath(); ctx.arc(x + cw / 2, yy + 8, 6.5, 0, 7); ctx.fill();
+        text(String(r.value), x + cw / 2, yy + 4, INK, FONT(8), "center");
+      });
+      y += rh;
+    }
     y += rh * (players.length + 2) + 8;
   }
+  if (skins) {
+    const last = skins.holes.at(-1), done = st.phase === "round_done";
+    let msg = "";
+    if (last) msg = last.winner !== null ? `Hole ${skins.holes.length}: ${players[last.winner].name} wins ${last.value} skin${last.value > 1 ? "s" : ""}`
+                                          : `Hole ${skins.holes.length} tied: ${last.value} skin${last.value > 1 ? "s" : ""} ${done ? "left unclaimed" : last.value > 1 ? "carry over" : "carries over"}`;
+    text(msg, bx + 12, byy + h - 30, WHITE, FONT(8));
+    const order = players.slice().sort((a, b) => skins.totals[b.id] - skins.totals[a.id]);
+    text(order.map(p => `${p.name} ${skins.totals[p.id]}`).join("    ") + (skins.carry && !done ? `    (${skins.carry} riding)` : ""), bx + 12, byy + h - 16, GOLD, FONT(8));
+  } else
   text(players.map(p => `${p.name} ${scoreStr(relScore(st, p))}`).join("    "), bx + 12, byy + h - 16, GOLD, FONT(8));
   // what happens next
   const by2 = byy + h + 10;
