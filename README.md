@@ -281,13 +281,15 @@ MIT. Imported course data credits OpenStreetMap contributors (ODbL) and USGS 3DE
 
 **Kept out of search engines:** every response carries `X-Robots-Tag: noindex, nofollow, noarchive`, the page has the same robots meta tag, and `/robots.txt` lets crawlers in so they can see that and drop the site. (Don't add `Disallow` there: a crawler that can't fetch a page never sees its noindex.)
 
-## Course builder (stage 1)
+## Course builder
 
-**Course builder** on the start screen asks for the builder password (only its hash is in the code; set an environment variable `BUILDER_PASSWORD` on the host to change it). Then pick a course and, hole by hole:
+Modelled on the Arnold Palmer Course Designer in Links 2001. **Course builder** on the start screen asks for the builder password (only its hash is in the code; set an environment variable `BUILDER_PASSWORD` on the host to change it). Pick a course and a hole, then use the four tabs:
 
-- **Move tee:** click where the tee should go (it warns if that isn't a tee box)
-- **Pins:** click the green to add a hole location, click a flag to remove one (1 to 8; the game picks one each round)
-- **Add pine / Add oak / Remove tree:** plant or remove placed trees (trees a generated course grows by itself can't be removed yet)
-- **Hole name** and **Par**; **Zoom to green** for close work
+- **Hole:** name and par; **Move tee**; **Pins** (click the green to add, a flag to remove; 1 to 8); **Aim corners** (dogleg points that set the yardage and where drives aim); **Game cam here** (the game's own view from any spot). **Add a blank hole** (par 3, 4 or 5, with a starter tee, fairway and green), **Play earlier / later** to reorder, **Delete hole**.
+- **Terrain:** pick fairway, rough, green, fringe, bunker, water, tee box or pine straw, then paint with the **Brush** or outline an area with **Shape fill** (click around it, then click the first point or double-click). Painting a playing surface clears the trees under it (a checkbox turns that off).
+- **Elevation:** **Raise**, **Lower**, **Smooth**, **Flatten** (levels to the height where the stroke starts). Hold the button to keep working one spot. **Elevation map** switches the picture to a height map with 1 ft contour lines (bold every 5 ft) and the surfaces outlined.
+- **Plants:** pine, oak, dogwood or **azalea** (a low flowering bush in magenta, coral or white, for Augusta), small/medium/large; **Plant one**, **Plant a group** (brush; strength sets how close together), **Remove** (click or brush). Every tree is editable, including the ones a course grew on its own.
 
-The yardage updates as the tee moves. **Save as a copy** writes a new course (`user-...json`) in `DATA_DIR/courses` (next to the tournament leaderboards, so deploys don't remove it); the original is never changed. A copy can be reopened and updated with **Save changes**, or deleted (not while a tournament uses it). Copies show in every course menu marked "custom".
+Brush size and strength sliders appear for brush tools. The bar under the map shows the surface, the height against the tee in feet, the slope and the distance from the tee. **Undo / Redo** (Ctrl+Z / Ctrl+Y) cover the last 30 strokes, including hole adds, deletes and moves. Mouse wheel or **+ / −** zoom, **Pan** or right-drag moves, **Green** and **Whole hole** jump.
+
+**Save as a copy** writes a new course (`user-...json`) in `DATA_DIR/courses` (next to the tournament leaderboards, so deploys don't remove it); the original is never changed. Edited holes are saved with the same compressed height and terrain grids the course importer writes; the green's outline is worked out from the painted green around pin 1. A copy can be reopened and updated with **Save changes**, or deleted (not while a tournament uses it; a copy a tournament uses also can't change its number of holes). Copies show in every course menu marked "custom".

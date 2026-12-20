@@ -4,7 +4,7 @@
 // tree sprites with mipmaps.  Like the classic renderer it draws one still
 // picture per shot, so it can afford the extra work.
 
-import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, PINE, OAK, DOGWOOD, makeRng, greenRelief } from "/shared/course.js";
+import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, PINE, OAK, DOGWOOD, AZALEA, makeRng, greenRelief } from "/shared/course.js";
 import { Renderer } from "./render.js";
 
 // ---- noise
@@ -32,6 +32,8 @@ const ALBEDO = {
   [WATER]: [40, 78, 112], [TEE]: [86, 154, 60], [FRINGE]: [72, 136, 50], [STRAW]: [124, 92, 56],
 };
 
+const AZALEA_BLOOM = [[226, 58, 150], [236, 84, 92], [246, 236, 240]];
+
 // ---- tree sprites: clumps shaded as little spheres, lit from the sun side
 function sprite(kind, variant) {
   const rng = makeRng(1000 + kind * 37 + variant * 11);
@@ -52,6 +54,13 @@ function sprite(kind, variant) {
     for (let i = 0; i < 170; i++) {
       const a = rng.uniform(0, Math.PI * 2), d = Math.sqrt(rng.random());
       clumps.push({ x: w / 2 + Math.cos(a) * d * w * 0.38, y: h * 0.36 + Math.sin(a) * d * h * 0.3, r: w * rng.uniform(0.035, 0.075), z: rng.uniform(0, 10) });
+    }
+  } else if (kind === AZALEA) {   // a low, wide mound of leaves covered in blooms, no trunk
+    w = 180; h = 76;
+    trunk = { x: w / 2, top: h, w0: 0, w1: 0 };
+    for (let i = 0; i < 150; i++) {
+      const a = rng.uniform(Math.PI, Math.PI * 2), d = Math.sqrt(rng.random()), r = w * rng.uniform(0.03, 0.06);
+      clumps.push({ x: w / 2 + Math.cos(a) * d * w * 0.44, y: Math.min(h - r * 0.6, h * 0.98 + Math.sin(a) * d * h * 0.8), r, z: rng.uniform(0, 8) });
     }
   } else {
     w = 120; h = 100;
@@ -77,7 +86,7 @@ function sprite(kind, variant) {
       zb[y * w + x] = -5;
     }
   }
-  const base = kind === DOGWOOD ? [70, 112, 46] : kind === OAK ? [56, 98, 38] : [42, 80, 40];
+  const base = kind === AZALEA ? [44, 86, 34] : kind === DOGWOOD ? [70, 112, 46] : kind === OAK ? [56, 98, 38] : [42, 80, 40];
   for (const c of clumps) {
     for (let y = Math.max(0, Math.floor(c.y - c.r)); y < Math.min(h, Math.ceil(c.y + c.r)); y++)
       for (let x = Math.max(0, Math.floor(c.x - c.r)); x < Math.min(w, Math.ceil(c.x + c.r)); x++) {
@@ -94,6 +103,10 @@ function sprite(kind, variant) {
         let lit = (0.34 + 0.9 * lam) * depthShade * needles;
         let col = base;
         if (kind === DOGWOOD && hash(x, y * 7 + variant) < 0.3) col = variant % 2 ? [240, 238, 228] : [236, 160, 190];
+        if (kind === AZALEA && hash(x * 5 + 1, y * 3 + variant) < 0.62) {   // blooms: magenta, coral red or white
+          col = AZALEA_BLOOM[variant];
+          lit = Math.max(lit, 0.55) * (0.9 + 0.2 * hash(x, y));
+        }
         const i = p * 4;
         data[i] = col[0] * lit; data[i + 1] = col[1] * lit * 1.02; data[i + 2] = col[2] * lit; data[i + 3] = 1;
       }
@@ -125,7 +138,7 @@ export class RendererPlus {
     this.zs = new Float32Array(this.S);
     for (let i = 0; i < this.S; i++) this.zs[i] = 0.3 * Math.pow(this.zmax / 0.3, i / (this.S - 1));
     this.sprites = {};
-    for (const k of [PINE, OAK, DOGWOOD]) this.sprites[k] = [0, 1, 2].map(v => sprite(k, v));
+    for (const k of [PINE, OAK, DOGWOOD, AZALEA]) this.sprites[k] = [0, 1, 2].map(v => sprite(k, v));
     this.rgba = new Uint8ClampedArray(W * H * 4);
     this.zbuf = new Float32Array(W * H);
   }
@@ -183,7 +196,8 @@ export class RendererPlus {
     // real trees in a band just outside the hole, so nearby woods aren't a flat wall
     const rng = makeRng(977 * (hole.number || 1) + 13), extra = [];
     // the band matches the hole's own woods: mostly pines in Georgia, mostly hardwoods in Indiana
-    const oakShare = hole.trees.length ? hole.trees.filter(t => t[4] === OAK).length / hole.trees.length : 0.15;
+    const woody = hole.trees.filter(t => t[4] !== AZALEA);
+    const oakShare = woody.length ? woody.filter(t => t[4] === OAK).length / woody.length : 0.15;
     const BAND = 26, area = (hole.W + 2 * BAND) * (hole.L + 2 * BAND) - hole.W * hole.L;
     for (let k = 0; k < area / 26; k++) {
       const x = rng.uniform(-BAND, hole.W + BAND), y = rng.uniform(-BAND, hole.L + BAND);
@@ -319,7 +333,7 @@ export class RendererPlus {
       const [x, y, th, rad, kind] = trees[i];
       const sp = this.sprites[kind][i % 3];
       // broadleaf crowns keep the picture's own proportions, so tall oaks don't get squeezed into lollipops
-      const widthY = kind === PINE ? rad * 3.0 : Math.max(rad * 2.5, th * sp.w / sp.h * 0.95);
+      const widthY = kind === PINE ? rad * 3.0 : kind === AZALEA ? rad * 2.3 : Math.max(rad * 2.5, th * sp.w / sp.h * 0.95);
       const flip = (i * 2654435761 >>> 0) % 2 === 1;   // mirror half the trees so neighbours differ
       const hpx = th / depth * cam.f, wpx = widthY / depth * cam.f;
       if (hpx < 2) continue;

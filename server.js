@@ -5,6 +5,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { Server } from "socket.io";
 import { Game } from "./server/game.js";
@@ -95,8 +96,9 @@ function serveFile(res, file, immutable = false) {
   });
 }
 
-// ------------------------------------------------------------ course builder (stage 1)
-// Edits to an existing course: tees, pin positions, par, hole names and trees.  Edits are
+// ------------------------------------------------------------ course builder
+// Edits to a course: holes added, removed and reordered, terrain painting, elevation,
+// tees, pins, aiming corners, par, names, trees and azaleas.  Edits are
 // always saved as a copy (a builder course can then be edited again in place), and only
 // someone with the builder password can save or delete.
 const BUILDER_HASH = process.env.BUILDER_PASSWORD
@@ -118,36 +120,95 @@ function readBody(req, limit = 2e6) {
 const num = (v, lo, hi) => { const x = Number(v); return Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : null; };
 const pt = (p, W, L) => Array.isArray(p) && num(p[0], 0, W) !== null && num(p[1], 0, L) !== null
   ? [Math.round(num(p[0], 0.5, W - 0.5) * 10) / 10, Math.round(num(p[1], 0.5, L - 0.5) * 10) / 10] : null;
+// A hole's terrain and elevation grids as the builder sends them: zlib-compressed,
+// base64, the same encoding the course importer writes.  Returns null if anything is off.
+function cleanGrid(g, W, L) {
+  if (!g || typeof g !== "object") return null;
+  const rows = L * 2, cols = W * 2;          // RES = 2 cells a yard
+  let hb, tb;
+  try {
+    hb = zlib.inflateSync(Buffer.from(String(g.height_u16_z || ""), "base64"), { maxOutputLength: rows * cols * 2 + 16 });
+    tb = zlib.inflateSync(Buffer.from(String(g.terrain_u8_z || ""), "base64"), { maxOutputLength: rows * cols + 16 });
+  } catch { return null; }
+  if (hb.length !== rows * cols * 2 || tb.length !== rows * cols) return null;
+  for (let i = 0; i < tb.length; i++) if (tb[i] > 7) return null;
+  const lo = Number(g.height_range && g.height_range[0]), hi = Number(g.height_range && g.height_range[1]);
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo || lo < -500 || hi > 3000 || hi - lo > 400) return null;
+  return { terrain: tb, height_u16_z: String(g.height_u16_z), terrain_u8_z: String(g.terrain_u8_z), height_range: [lo, hi] };
+}
+// The green's outline (used for tree spacing and the hole map) from the painted green
+// around the first pin.
+function greenFromTerrain(ter, W, L, pin) {
+  const cols = W * 2;
+  let n = 0, sx = 0, sy = 0, x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  const r0 = Math.max(0, Math.floor((pin[1] - 45) * 2)), r1 = Math.min(L * 2, Math.ceil((pin[1] + 45) * 2));
+  const c0 = Math.max(0, Math.floor((pin[0] - 45) * 2)), c1 = Math.min(cols, Math.ceil((pin[0] + 45) * 2));
+  for (let r = r0; r < r1; r++) for (let c = c0; c < c1; c++) if (ter[r * cols + c] === 2) {
+    const x = (c + 0.5) / 2, y = (r + 0.5) / 2;
+    n++; sx += x; sy += y; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  if (!n) return { center: pin.slice(), rx: 12, ry: 12, angle: 0 };
+  const r1d = (v) => Math.round(v * 10) / 10;
+  return { center: [r1d(sx / n), r1d(sy / n)], rx: r1d(Math.max(5, (x1 - x0) / 2)), ry: r1d(Math.max(5, (y1 - y0) / 2)), angle: 0 };
+}
+// Builds the edited course.  edits.holes is the course's full hole list in playing order;
+// each entry is an existing hole ({src: its index}) with any changes, or a new hole
+// ({width, length, grid, ...}).  Throws with a message for the builder if something's wrong.
 function applyEdits(spec, edits) {
-  for (const e of edits.holes || []) {
-    const h = spec.holes[e.i | 0];
-    if (!h || (e.i | 0) !== e.i) continue;
+  const list = Array.isArray(edits.holes) ? edits.holes : null;
+  if (!list) throw new Error("Nothing to save.");
+  const holes = [];
+  for (const e of list.slice(0, 36)) {
+    if (!e || typeof e !== "object") continue;
+    let h;
+    if (Number.isInteger(e.src) && spec.holes[e.src]) h = JSON.parse(JSON.stringify(spec.holes[e.src]));
+    else {
+      const W = Math.round(num(e.width, 40, 400) ?? 0), L = Math.round(num(e.length, 60, 800) ?? 0);
+      if (!W || !L) continue;
+      h = { name: "", par: 4, width: W, length: L, tee: [W / 2, 12], pins: [[W / 2, L - 25]], route: [],
+            trees: { random: false, clearance: 14 }, extra_trees: [] };
+    }
     const W = h.width, L = h.length;
-    if (typeof e.name === "string") h.name = e.name.trim().slice(0, 40) || h.name;
+    if (typeof e.name === "string") h.name = e.name.trim().slice(0, 40);
     if ([3, 4, 5, 6].includes(e.par)) h.par = e.par;
     if (e.tee) { const t = pt(e.tee, W, L); if (t) h.tee = t; }
     if (Array.isArray(e.pins)) {
       const pins = e.pins.map(q => pt(q, W, L)).filter(Boolean).slice(0, 8);
       if (pins.length) h.pins = pins;
     }
-    if (Array.isArray(e.trees)) {   // the hole's full list of placed trees: [x, y, height, radius, kind]
-      h.extra_trees = e.trees.slice(0, 6000).map(t => {
+    if (Array.isArray(e.route)) h.route = e.route.map(q => pt(q, W, L)).filter(Boolean).slice(0, 6);
+    if (Array.isArray(e.trees)) {   // the hole's full list of trees and bushes: [x, y, height, radius, kind]
+      h.extra_trees = e.trees.slice(0, 15000).map(t => {
         const q = pt(t, W, L);
         if (!q) return null;
-        return [q[0], q[1], num(t[2], 4, 40) ?? 18, num(t[3], 1, 8) ?? 3, [0, 1, 2].includes(t[4]) ? t[4] : 0];
+        return [q[0], q[1], Math.round((num(t[2], 0.5, 40) ?? 18) * 10) / 10, Math.round((num(t[3], 0.5, 9) ?? 3) * 10) / 10, [0, 1, 2, 3].includes(t[4]) ? t[4] : 0];
       }).filter(Boolean);
+      h.trees = { ...(h.trees || {}), random: false };   // every tree is now listed, so none are grown
     }
+    if (e.grid) {
+      const g = cleanGrid(e.grid, W, L);
+      if (!g) throw new Error(`Hole ${holes.length + 1}'s terrain didn't come through. Try saving again.`);
+      h.height_u16_z = g.height_u16_z; h.terrain_u8_z = g.terrain_u8_z;
+      h.height_delta = true; h.height_range = g.height_range;
+      h.green = greenFromTerrain(g.terrain, W, L, h.pins[0]);
+    }
+    if (!h.height_u16_z && !h.fairway) throw new Error("A new hole has no terrain yet.");
+    if (!h.green) h.green = { center: h.pins[0].slice(), rx: 12, ry: 12, angle: 0 };
     // yardage: tee -> the hole's corners -> green centre
-    const pts = [h.tee, ...(h.route || []), h.green && h.green.center ? h.green.center : h.pins[0]];
+    const pts = [h.tee, ...(h.route || []), h.green.center];
     let y = 0; for (let k = 1; k < pts.length; k++) y += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
     h.yardage = Math.round(y);
+    holes.push(h);
   }
+  if (!holes.length) throw new Error("A course needs at least one hole.");
+  spec.holes = holes;
+  return spec;
 }
 async function builderApi(req, res, action) {
   const send = (code, obj) => { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(obj)); };
   if (req.method !== "POST") return send(405, { ok: false, error: "POST only" });
   let body;
-  try { body = await readBody(req); } catch { return send(400, { ok: false, error: "Bad request" }); }
+  try { body = await readBody(req, action === "save" ? 80e6 : 2e6); } catch { return send(400, { ok: false, error: "Bad request (or the course is too big to send)." }); }
   if (!builderOk(body.password)) return send(403, { ok: false, error: "Wrong builder password." });
   if (action === "login") return send(200, { ok: true });
   COURSES = listCourses();
@@ -156,7 +217,10 @@ async function builderApi(req, res, action) {
     if (!base) return send(404, { ok: false, error: "That course isn't on the server." });
     let spec;
     try { spec = JSON.parse(fs.readFileSync(coursePath(base.file), "utf8")); } catch { return send(500, { ok: false, error: "Could not read the course." }); }
-    applyEdits(spec, body.edits || {});
+    const before = spec.holes.length;
+    try { applyEdits(spec, body.edits || {}); } catch (e) { return send(400, { ok: false, error: e.message }); }
+    if (base.custom && body.overwrite && spec.holes.length !== before && TOURS.usesCourse && TOURS.usesCourse(base.file))
+      return send(409, { ok: false, error: "A tournament is using this course, so its number of holes can't change. Save it as a new copy instead." });
     const name = String(body.name || "").trim().slice(0, 60) || `${spec.name} (copy)`;
     let file;
     if (base.custom && body.overwrite) file = base.file;       // a builder copy is edited in place

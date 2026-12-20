@@ -2,7 +2,7 @@
 // buffer, pixel-art tree sprites with a depth test, flag and cup, and a
 // pre-drawn sky.  The scene is rendered once per shot, like the original.
 
-import { RES, GREEN, FRINGE, WATER, SAND, PINE, OAK, DOGWOOD, makeRng, valueNoise } from "/shared/course.js";
+import { RES, GREEN, FRINGE, WATER, SAND, PINE, OAK, DOGWOOD, AZALEA, makeRng, valueNoise } from "/shared/course.js";
 
 const HAZE = [168, 188, 204];
 const WOODS = [30, 66, 30];
@@ -68,6 +68,11 @@ function makeSprite(kind, variant) {
     const tx = w >> 1;
     for (let y = Math.floor(h * 0.55); y < h; y++) for (let x = tx - 2; x < tx + 2; x++)
       if (a[(y * w + x) * 4 + 3] === 0 || y > h * 0.75) put(x, y, 86, 62, 40);
+  } else if (kind === AZALEA) {
+    w = 40; h = 16;
+    a = blobCanopy(w, h, rng, [42, 86, 34], 22, [0.12, 0.88], [0.45, 0.95], [0.1, 0.18]);
+    const bloom = [[226, 58, 150], [236, 84, 92], [246, 236, 240]][variant];
+    for (let i = 0; i < w * h; i++) if (a[i * 4 + 3] > 0 && rng.random() < 0.55) { a[i * 4] = bloom[0]; a[i * 4 + 1] = bloom[1]; a[i * 4 + 2] = bloom[2]; }
   } else {
     w = 30; h = 26;
     a = blobCanopy(w, h, rng, [64, 112, 44], 16, [0.2, 0.8], [0.15, 0.65], [0.15, 0.3]);
@@ -90,7 +95,7 @@ export class Renderer {
     for (let i = 0; i < steps; i++) this.zs[i] = 0.35 * Math.pow(zmax / 0.35, i / (steps - 1));
     this.fog = this.zs.map(z => Math.min(0.8, Math.max(0, (z - 160) / 700)));
     this.sprites = {};
-    for (const k of [PINE, OAK, DOGWOOD]) this.sprites[k] = [0, 1, 2].map(v => makeSprite(k, v));
+    for (const k of [PINE, OAK, DOGWOOD, AZALEA]) this.sprites[k] = [0, 1, 2].map(v => makeSprite(k, v));
     this._makeSky();
     this.rgba = new Uint8ClampedArray(W * H * 4);
     this.zbuf = new Float32Array(W * H);
@@ -341,7 +346,7 @@ export function renderOverhead(hole, maxW, maxH) {
   const toPx = (x, y) => [x * scale, h - y * scale];
   for (const [x, y, , rad, kind] of hole.trees) {
     const [cx, cy] = toPx(x, y);
-    ctx.fillStyle = kind === PINE ? "rgb(22,58,24)" : kind === OAK ? "rgb(40,80,30)" : "rgb(200,120,160)";
+    ctx.fillStyle = kind === PINE ? "rgb(22,58,24)" : kind === OAK ? "rgb(40,80,30)" : kind === AZALEA ? "rgb(214,60,150)" : "rgb(200,120,160)";
     ctx.beginPath(); ctx.arc(cx, cy, Math.max(1, rad * scale * 0.9), 0, Math.PI * 2); ctx.fill();
   }
   return { canvas: out, toPx, scale, h };

@@ -16,7 +16,8 @@ export const BASE_COLORS = [
   [44, 108, 36], [74, 158, 54], [92, 186, 70], [226, 210, 156],
   [38, 86, 168], [82, 166, 58], [64, 142, 48], [122, 92, 52],
 ];
-export const PINE = 0, OAK = 1, DOGWOOD = 2;
+export const PINE = 0, OAK = 1, DOGWOOD = 2, AZALEA = 3;   // azaleas are flowering bushes (Augusta)
+export const PLANT_NAMES = ["Pine", "Oak", "Dogwood", "Azalea"];
 
 // ------------------------------------------------------------ random
 
@@ -146,6 +147,40 @@ export function greenRelief(t, gx, gy) {
   gx *= k; gy *= k;
   const m = Math.hypot(gx, gy), cap = 0.5;
   return m > cap ? [gx * cap / m, gy * cap / m] : [gx, gy];
+}
+
+// Map colours (fairway stripes, green checks, hill shading) for rows r0..r1 and columns
+// c0..c1 of a hole, written into hole.colors.  noise(t) gives the per-cell speckle.
+export function colorRegion(hole, r0, r1, c0, c1, noise) {
+  const { rows, cols, height: h, terrain, colors: col } = hole;
+  const lx = -0.5, ly = -0.35, lz = 0.79;
+  r0 = Math.max(0, r0); r1 = Math.min(rows, r1); c0 = Math.max(0, c0); c1 = Math.min(cols, c1);
+  for (let r = r0; r < r1; r++) {
+    const Y = (r + 0.5) / RES;
+    for (let c = c0; c < c1; c++) {
+      const X = (c + 0.5) / RES, i = r * cols + c;
+      const t = terrain[i];
+      let [R, G, B] = BASE_COLORS[t];
+      let m = 1;
+      if (t === FAIRWAY) m = (Math.floor(Y / 9) % 2 === 0) ? 1.08 : 0.94;
+      else if (t === GREEN) m = (Math.floor((X + Y) / 3) % 2 === 0) ? 1.05 : 0.97;
+      const cl = Math.max(0, c - 1), cr = Math.min(cols - 1, c + 1);
+      const ru = Math.max(0, r - 1), rd = Math.min(rows - 1, r + 1);
+      let gx = (h[r * cols + cr] - h[r * cols + cl]) / ((cr - cl) / RES);
+      let gy = (h[rd * cols + c] - h[ru * cols + c]) / ((rd - ru) / RES);
+      [gx, gy] = greenRelief(t, gx, gy);
+      let shade = 1;
+      if (t !== WATER) {
+        const nl = Math.sqrt(gx * gx + gy * gy + 1);
+        const s = (-gx * lx - gy * ly + lz) / nl;
+        shade = Math.min(1.25, Math.max(0.55, 0.55 + 0.6 * (s - 0.6) * 2.2 + 0.25));
+      }
+      const d = noise(t, i);
+      col[i * 3] = Math.max(0, Math.min(255, R * m * shade + d));
+      col[i * 3 + 1] = Math.max(0, Math.min(255, G * m * shade + d));
+      col[i * 3 + 2] = Math.max(0, Math.min(255, B * m * shade + d));
+    }
+  }
 }
 
 export class Hole {
@@ -374,47 +409,22 @@ export class Hole {
       const bl = boxBlur(under, this.rows, this.cols, 2 * RES);
       for (let i = 0; i < bl.length; i++) if (bl[i] > 0.55 && this.terrain[i] === ROUGH) this.terrain[i] = STRAW;
     }
+    this.indexTrees();
+  }
+
+  _makeColors(rng) {
+    this.colors = new Uint8Array(this.rows * this.cols * 3);
+    colorRegion(this, 0, this.rows, 0, this.cols, (t) => rng.normal(0, 5) * (t === WATER ? 0.4 : 1));
+  }
+
+  // rebuild the lookup used for ball/tree collisions (after trees are added or removed)
+  indexTrees() {
     this.treeGrid = new Map();
-    trees.forEach((t, i) => {
+    this.trees.forEach((t, i) => {
       const k = Math.floor(t[0] / 10) + "," + Math.floor(t[1] / 10);
       if (!this.treeGrid.has(k)) this.treeGrid.set(k, []);
       this.treeGrid.get(k).push(i);
     });
-  }
-
-  _makeColors(rng) {
-    const { rows, cols } = this;
-    const col = new Uint8Array(rows * cols * 3);
-    const lx = -0.5, ly = -0.35, lz = 0.79;
-    const h = this.height;
-    for (let r = 0; r < rows; r++) {
-      const Y = (r + 0.5) / RES;
-      for (let c = 0; c < cols; c++) {
-        const X = (c + 0.5) / RES, i = r * cols + c;
-        const t = this.terrain[i];
-        let [R, G, B] = BASE_COLORS[t];
-        let m = 1;
-        if (t === FAIRWAY) m = (Math.floor(Y / 9) % 2 === 0) ? 1.08 : 0.94;
-        else if (t === GREEN) m = (Math.floor((X + Y) / 3) % 2 === 0) ? 1.05 : 0.97;
-        // hill shading from the gradient
-        const cl = Math.max(0, c - 1), cr = Math.min(cols - 1, c + 1);
-        const ru = Math.max(0, r - 1), rd = Math.min(rows - 1, r + 1);
-        let gx = (h[r * cols + cr] - h[r * cols + cl]) / ((cr - cl) / RES);
-        let gy = (h[rd * cols + c] - h[ru * cols + c]) / ((rd - ru) / RES);
-        [gx, gy] = greenRelief(t, gx, gy);
-        let shade = 1;
-        if (t !== WATER) {
-          const nl = Math.sqrt(gx * gx + gy * gy + 1);
-          const s = (-gx * lx - gy * ly + lz) / nl;
-          shade = Math.min(1.25, Math.max(0.55, 0.55 + 0.6 * (s - 0.6) * 2.2 + 0.25));
-        }
-        const d = rng.normal(0, 5) * (t === WATER ? 0.4 : 1);
-        col[i * 3] = Math.max(0, Math.min(255, R * m * shade + d));
-        col[i * 3 + 1] = Math.max(0, Math.min(255, G * m * shade + d));
-        col[i * 3 + 2] = Math.max(0, Math.min(255, B * m * shade + d));
-      }
-    }
-    this.colors = col;
   }
 
   _autoPins(rng) {

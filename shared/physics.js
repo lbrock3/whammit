@@ -293,7 +293,7 @@ function treeCheck(hole, path, vel, rng, res) {
       const d = Math.hypot(x - tx, y - ty);
       if (d > rad * 0.85) continue;
       const gz = hole.heightAt(tx, ty);
-      const lo = gz + (kind === 0 ? th * 0.45 : th * 0.25);
+      const lo = gz + (kind === 0 ? th * 0.45 : kind === 3 ? 0 : th * 0.25);   // azalea bushes are leafy to the ground
       if (z > lo && z < gz + th) {
         if (rng.random() < 0.55) {
           res.hitTree = true;

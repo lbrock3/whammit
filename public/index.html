@@ -75,9 +75,9 @@
   </section>
 
   <!-- tournaments -->
-  <!-- course builder (stage 1: edit a copy of a course) -->
+  <!-- course builder: edit a copy of a course (modelled on the Links 2001 course designer) -->
   <section id="screen-builder" class="screen hidden">
-    <div class="win wide">
+    <div class="win wide xwide">
       <div class="titlebar"><span class="tag-hole">BUILDER</span>Course builder</div>
       <div class="body">
         <div id="bld-login" class="row">
@@ -93,20 +93,82 @@
               <select id="bld-hole"></select>
               <button id="bld-next" class="btn">&rsaquo;</button>
             </div>
-            <div class="row">
-              <label class="grow">Hole name <input id="bld-name" maxlength="40"></label>
-              <label>Par <select id="bld-par"><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+            <div class="bld-tabs" id="bld-tabs">
+              <button data-tab="hole" class="btn">Hole</button>
+              <button data-tab="terrain" class="btn">Terrain</button>
+              <button data-tab="elev" class="btn">Elevation</button>
+              <button data-tab="plants" class="btn">Plants</button>
             </div>
-            <div class="bld-tools" id="bld-tools">
-              <button data-tool="tee" class="btn">Move tee</button>
-              <button data-tool="pin" class="btn">Pins</button>
-              <button data-tool="pine" class="btn">Add pine</button>
-              <button data-tool="oak" class="btn">Add oak</button>
-              <button data-tool="remove" class="btn">Remove tree</button>
-              <button id="bld-zoom" class="btn">Zoom to green</button>
+            <div class="bld-pane" data-pane="hole">
+              <div class="row">
+                <label class="grow">Hole name <input id="bld-name" maxlength="40"></label>
+                <label>Par <select id="bld-par"><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+              </div>
+              <div class="bld-tools">
+                <button data-tool="tee" class="btn">Move tee</button>
+                <button data-tool="pin" class="btn">Pins</button>
+                <button data-tool="corner" class="btn">Aim corners</button>
+                <button data-tool="camera" class="btn">Game cam here</button>
+              </div>
+              <div class="row bld-holeops">
+                <select id="bld-newpar" title="Par of the new hole"><option value="3">Par 3</option><option value="4" selected>Par 4</option><option value="5">Par 5</option></select>
+                <button id="bld-addhole" class="btn">Add a blank hole</button>
+              </div>
+              <div class="row bld-holeops">
+                <button id="bld-moveup" class="btn">Play earlier</button>
+                <button id="bld-movedn" class="btn">Play later</button>
+                <button id="bld-delhole" class="btn">Delete hole</button>
+              </div>
+            </div>
+            <div class="bld-pane" data-pane="terrain">
+              <div class="bld-swatches" id="bld-swatches"></div>
+              <div class="bld-tools">
+                <button data-tool="paint" class="btn">Brush</button>
+                <button data-tool="shape" class="btn">Shape fill</button>
+              </div>
+              <label class="bld-check"><input type="checkbox" id="bld-cleartrees" checked> Clear trees where I paint fairway, green, tee, bunker or water</label>
+            </div>
+            <div class="bld-pane" data-pane="elev">
+              <div class="bld-tools">
+                <button data-tool="raise" class="btn">Raise</button>
+                <button data-tool="lower" class="btn">Lower</button>
+                <button data-tool="smooth" class="btn">Smooth</button>
+                <button data-tool="flatten" class="btn">Flatten</button>
+              </div>
+            </div>
+            <div class="bld-pane" data-pane="plants">
+              <div class="bld-tools four" id="bld-kinds">
+                <button data-kind="0" class="btn">Pine</button>
+                <button data-kind="1" class="btn">Oak</button>
+                <button data-kind="2" class="btn">Dogwood</button>
+                <button data-kind="3" class="btn">Azalea</button>
+              </div>
+              <label>Size <select id="bld-psize"><option value="0">Small</option><option value="1" selected>Medium</option><option value="2">Large</option></select></label>
+              <div class="bld-tools three">
+                <button data-tool="plant" class="btn">Plant one</button>
+                <button data-tool="group" class="btn">Plant a group</button>
+                <button data-tool="remove" class="btn">Remove</button>
+              </div>
+            </div>
+            <div id="bld-brush" class="bld-brush">
+              <label>Brush <input type="range" id="bld-size" min="1" max="30" value="6"> <span id="bld-sizev"></span></label>
+              <label id="bld-strwrap">Strength <input type="range" id="bld-str" min="1" max="10" value="4"> <span id="bld-strv"></span></label>
             </div>
             <p id="bld-help" class="bld-help"></p>
             <p id="bld-info" class="bld-info"></p>
+            <div class="row bld-viewrow">
+              <button id="bld-view" class="btn" title="Switch between the terrain and an elevation map with 1 ft contour lines">Elevation map</button>
+              <button data-tool="pan" class="btn" title="Drag to move around (right-drag also works)">Pan</button>
+              <button id="bld-zin" class="btn" title="Zoom in (or use the mouse wheel)">+</button>
+              <button id="bld-zout" class="btn" title="Zoom out">&minus;</button>
+              <button id="bld-zoom" class="btn">Green</button>
+              <button id="bld-fit" class="btn">Whole hole</button>
+            </div>
+            <div class="row">
+              <button id="bld-undo1" class="btn" title="Ctrl+Z">Undo</button>
+              <button id="bld-redo" class="btn" title="Ctrl+Y">Redo</button>
+              <button id="bld-cam" class="btn">Game cam from tee</button>
+            </div>
             <label>Save as <input id="bld-copyname" maxlength="60" placeholder="Name for your copy"></label>
             <div class="row bld-save">
               <button id="bld-save" class="btn primary">Save as a copy</button>
@@ -119,7 +181,14 @@
             </div>
             <p id="bld-msg" class="msg"></p>
           </div>
-          <div class="bld-mapwrap"><canvas id="bld-map" width="600" height="800"></canvas></div>
+          <div class="bld-mapwrap">
+            <canvas id="bld-map" width="600" height="800"></canvas>
+            <p id="bld-read" class="bld-read"></p>
+            <div id="bld-preview" class="bld-preview hidden">
+              <canvas id="bld-pcv" width="1280" height="960"></canvas>
+              <div class="row"><span id="bld-pmsg" class="bld-pmsg"></span><button id="bld-pclose" class="btn">Close</button></div>
+            </div>
+          </div>
         </div>
         <p id="bld-msg0" class="msg"></p>
       </div>
