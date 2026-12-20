@@ -492,12 +492,12 @@ function setupTurn(p) {
   S.remoteAimDist = null; S.dragPole = false; S.dragMap = false;
   const putting = lie === GREEN || (lie === FRINGE && d < 18);
   S.aimDist = putting ? d : null;
-  // doglegs: the drive aims down the fairway at the hole's first corner; every other shot
-  // starts aimed at the pin
+  // doglegs: the drive aims down the fairway at the hole's first corner (one at least 150 yds out,
+  // where drives land); every other shot starts aimed at the pin
   const drive = p.strokes === 0 && S.hole.par > 3;
   if (!putting && drive) {
     const corner = (S.hole.route || []).find(([cx, cy]) =>
-      Math.hypot(cx - bx, cy - by) > 40 && Math.hypot(px - cx, py - cy) < d - 20);
+      Math.hypot(cx - bx, cy - by) >= 150 && Math.hypot(px - cx, py - cy) < d - 20);
     if (corner) {
       const cd = Math.hypot(corner[0] - bx, corner[1] - by);
       S.aimYaw = Math.atan2(corner[0] - bx, corner[1] - by);

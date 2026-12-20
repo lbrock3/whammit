@@ -283,6 +283,10 @@ MIT. Imported course data credits OpenStreetMap contributors (ODbL) and USGS 3DE
 
 **Kept out of search engines:** every response carries `X-Robots-Tag: noindex, nofollow, noarchive`, the page has the same robots meta tag, and `/robots.txt` lets crawlers in so they can see that and drop the site. (Don't add `Disallow` there: a crawler that can't fetch a page never sees its noindex.)
 
+## Checking a course for problems
+
+`node devtests/course_audit.mjs [courses/x.json ...]` checks every hole: tee on a tee box, pins on the green, aim corners at least 150 yds from the tee, no trees standing on fairways, greens, tees, bunkers or water, no trunk right in front of the tee, and straight tee shots (with the game's own ball physics) that aren't stopped by a tree in the tee chute or, on par 3s, anywhere on the way to the pin. `node tools/clear_play_lines.mjs courses/x.json [--dry]` fixes what it finds by removing those trees (azaleas stay) and those corners. Run both after importing a course. The game also aims drives only at corners at least 150 yds out.
+
 ## Course builder
 
 Modelled on the Arnold Palmer Course Designer in Links 2001. **Course builder** on the start screen asks for the builder password (only its hash is in the code; set an environment variable `BUILDER_PASSWORD` on the host to change it). Pick a course and a hole, then use the four tabs:
