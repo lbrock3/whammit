@@ -44,7 +44,16 @@ export const SCORING = {
   skins:  { label: "Skins" },
 };
 
-export const DEFAULT_SETTINGS = { wind: "normal", greens: "medium", firmness: "medium", mulligans: "off", scoring: "stroke" };
+// Tap-ins (gimmes): a ball that stops this close to the hole is knocked in for one more
+// stroke without having to putt it.  Never in tournament rounds.
+export const TAP_INS = {
+  off: { label: "Off", feet: 0 },
+  "1": { label: "Inside 1 ft", feet: 1 },
+  "2": { label: "Inside 2 ft", feet: 2 },
+  "3": { label: "Inside 3 ft", feet: 3 },
+};
+
+export const DEFAULT_SETTINGS = { wind: "normal", greens: "medium", firmness: "medium", mulligans: "off", scoring: "stroke", tapins: "off" };
 
 export function cleanSettings(s = {}) {
   s = s || {};
@@ -52,12 +61,14 @@ export function cleanSettings(s = {}) {
            greens: GREEN_SPEEDS[s.greens] ? s.greens : DEFAULT_SETTINGS.greens,
            firmness: GREEN_FIRMNESS[s.firmness] ? s.firmness : DEFAULT_SETTINGS.firmness,
            mulligans: MULLIGAN_RULES[s.mulligans] ? s.mulligans : DEFAULT_SETTINGS.mulligans,
-           scoring: SCORING[s.scoring] ? s.scoring : DEFAULT_SETTINGS.scoring };
+           scoring: SCORING[s.scoring] ? s.scoring : DEFAULT_SETTINGS.scoring,
+           tapins: TAP_INS[s.tapins] ? String(s.tapins) : DEFAULT_SETTINGS.tapins };
 }
 export const describeSettings = (s, withMulligans = true) =>
   `Wind: ${WIND_LEVELS[s.wind].label} \u00B7 Greens: ${GREEN_SPEEDS[s.greens].label} (stimp ${GREEN_SPEEDS[s.greens].stimp}), ${GREEN_FIRMNESS[s.firmness || "medium"].label.toLowerCase()}` +
   (withMulligans ? ` \u00B7 Mulligans: ${s.mulligans === "off" ? "none" : MULLIGAN_RULES[s.mulligans].label.toLowerCase()}` : "") +
-  (s.scoring === "skins" ? " \u00B7 Skins game" : "");
+  (s.scoring === "skins" ? " \u00B7 Skins game" : "") +
+  (TAP_INS[s.tapins] && s.tapins !== "off" ? ` \u00B7 Tap-ins inside ${s.tapins} ft` : "");
 
 // Skins from the scorecards: for each finished hole, who won it (or null when tied) and how
 // many skins it was worth (1 plus any carried over).  Players without a score on a hole

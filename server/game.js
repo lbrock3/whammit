@@ -2,7 +2,7 @@
 // shot so all players see exactly the same ball flight.
 
 import { Course, TERRAIN_NAMES } from "../shared/course.js";
-import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, cleanSettings, DEFAULT_SETTINGS, mulligansLeft } from "../shared/settings.js";
+import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, TAP_INS, cleanSettings, DEFAULT_SETTINGS, mulligansLeft } from "../shared/settings.js";
 import { simulateShot, shotToWire, MPH, CLUBS, DEVASTATOR, DRIVER, isPutter } from "../shared/physics.js";
 
 export const MAX_STROKES = 10;
@@ -195,9 +195,15 @@ export class Game {
     p.ball = res.end.slice();
     p.lie = res.lie;
     let msg = null;
+    let tapIn = false;
     if (res.outcome === "holed") { p.holed = true; msg = scoreName(p.strokes, h.par); }
+    else if (!this.condSeed && this.dist(p) * 3 < (TAP_INS[this.settings.tapins] || TAP_INS.off).feet && p.strokes + 1 < MAX_STROKES) {
+      // close enough for a tap-in: one more stroke and the ball is in
+      p.strokes += 1; p.holed = true; tapIn = true;
+      msg = `Tapped in: ${scoreName(p.strokes, h.par)}`;
+    }
     else if (p.strokes >= MAX_STROKES) { p.holed = true; p.pickedUp = true; p.strokes = MAX_STROKES; msg = "Picked up"; }
-    const out = { pid, club, power, accuracy, rawAccuracy: rawAcc, yaw, shape, result: shotToWire(res), scoreMsg: msg,
+    const out = { pid, club, power, accuracy, rawAccuracy: rawAcc, yaw, shape, result: shotToWire(res), scoreMsg: msg, tapIn,
                   lieName: res.lie !== null && res.lie !== undefined ? TERRAIN_NAMES[res.lie] : "",
                   toPin: Math.round(this.dist(p) * 10) / 10 };
     this.advanceTurn();

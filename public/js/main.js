@@ -1,7 +1,7 @@
 // Just Tap It In browser client.
 import { Course, GREEN, FRINGE, SAND, TERRAIN_NAMES, BASE_COLORS } from "/shared/course.js";
 import { CLUBS, PUTTER, DEVASTATOR, SURFACE, suggestClub, suggestPutter, isPutter, putterReach, simulateShot } from "/shared/physics.js";
-import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, MULLIGAN_RULES, SCORING, cleanSettings, describeSettings, mulligansLeft, skinsResult } from "/shared/settings.js";
+import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, MULLIGAN_RULES, SCORING, TAP_INS, cleanSettings, describeSettings, mulligansLeft, skinsResult } from "/shared/settings.js";
 import { findPuttLine } from "/shared/puttline.js";
 const DEV_RED = "#e01818";
 import { Renderer, Camera, shotCamera, renderOverhead, contourColor, CONTOUR_STOPS } from "./render.js";
@@ -202,7 +202,7 @@ $("lobby-greens").innerHTML = Object.entries(GREEN_SPEEDS).map(([k, v]) =>
   `<option value="${k}">${v.label} (stimp ${v.stimp})</option>`).join("");
 $("lobby-firm").innerHTML = Object.entries(GREEN_FIRMNESS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
 function sendSettings() {
-  const s = cleanSettings({ wind: $("lobby-wind").value, greens: $("lobby-greens").value, firmness: $("lobby-firm").value, mulligans: $("lobby-mull").value, scoring: $("lobby-scoring").value });
+  const s = cleanSettings({ wind: $("lobby-wind").value, greens: $("lobby-greens").value, firmness: $("lobby-firm").value, mulligans: $("lobby-mull").value, scoring: $("lobby-scoring").value, tapins: $("lobby-tapins").value });
   localStorage.setItem("fw386-conditions", JSON.stringify(s));
   S.socket.emit("settings", s);
 }
@@ -213,6 +213,8 @@ $("lobby-firm").onchange = sendSettings;
 $("lobby-mull").onchange = sendSettings;
 $("lobby-scoring").innerHTML = Object.entries(SCORING).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
 $("lobby-scoring").onchange = sendSettings;
+$("lobby-tapins").innerHTML = Object.entries(TAP_INS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
+$("lobby-tapins").onchange = sendSettings;
 $("course").onchange = () => { S.menuBg = null; loadMenuBackground(); };
 
 function leaveGame() {
@@ -335,7 +337,7 @@ function showLobby(info) {
   const canSet = S.isHost && !tour;
   $("lobby-settings-wrap").classList.toggle("hidden", !canSet);
   $("lobby-course-wrap").classList.toggle("hidden", !canSet);
-  if (canSet) { $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-firm").value = conds.firmness; $("lobby-mull").value = conds.mulligans; $("lobby-scoring").value = conds.scoring; }
+  if (canSet) { $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-firm").value = conds.firmness; $("lobby-mull").value = conds.mulligans; $("lobby-scoring").value = conds.scoring; $("lobby-tapins").value = conds.tapins; }
   $("lobby-course-name").textContent = canSet ? (conds.mulligans !== "off" ? "Rounds with mulligans are just for fun. For an official card, play a tournament round." : "")
     : `Course: ${info.courseName} \u00B7 ${describeSettings(conds)}`;
   $("lobby-tour").classList.toggle("hidden", !tour);
@@ -576,6 +578,7 @@ function finishAnim() {
     if (r.hitTree) { text = "Hit a tree!  " + text; play("tree"); }
     text += m.toPin >= 20 ? `  -  ${Math.round(m.toPin)} yds to pin` : `  -  ${Math.round(m.toPin * 3)} ft to pin`;
     if (m.scoreMsg) text += "  -  " + m.scoreMsg;
+    if (m.tapIn) play("cup");
   }
   S.banner = [text, 2.4, true];
   S.lastShotPid = m.pid;
