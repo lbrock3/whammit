@@ -44,12 +44,38 @@ let COURSES = listCourses();
 const safeCourse = (f) => COURSES.find(c => c.file === f) ? f : null;
 
 // ------------------------------------------------------------ http
+// GoDaddy's Cloudflare front tells browsers to keep .js and .css for a month, whatever we
+// send, so a new release could go unseen for weeks.  Every script and style sheet is served
+// under /v/<build>/..., a path that changes with each release (the page's import map sends
+// "/js/..." and "/shared/..." imports there too), and only the page itself is never cached.
+function buildId() {
+  const h = crypto.createHash("sha1");
+  const walk = (dir) => {
+    for (const f of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const full = path.join(dir, f.name);
+      if (f.isDirectory()) { if (f.name !== "fonts") walk(full); }
+      else if (/\.(js|css|html)$/.test(f.name)) h.update(f.name).update(fs.readFileSync(full));
+    }
+  };
+  walk(path.join(ROOT, "public")); walk(path.join(ROOT, "shared"));
+  return h.digest("hex").slice(0, 10);
+}
+const BUILD = buildId();
+function indexHtml() {
+  const v = `/v/${BUILD}`;
+  return fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8")
+    .replace('href="/style.css"', `href="${v}/style.css"`)
+    .replace('<script type="module" src="/js/main.js"></script>',
+      `<script type="importmap">${JSON.stringify({ imports: { "/js/": `${v}/js/`, "/shared/": `${v}/shared/` } })}</script>\n` +
+      `<script type="module" src="${v}/js/main.js"></script>`);
+}
 
-function serveFile(res, file) {
+function serveFile(res, file, immutable = false) {
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); res.end("Not found"); return; }
     res.writeHead(200, { "Content-Type": MIME[path.extname(file)] || "application/octet-stream",
-                         "Cache-Control": file.includes(`${path.sep}courses${path.sep}`) ? "public, max-age=3600" : "no-cache" });
+                         "Cache-Control": immutable ? "public, max-age=31536000, immutable"
+                           : file.includes(`${path.sep}courses${path.sep}`) ? "public, max-age=3600" : "no-cache" });
     res.end(data);
   });
 }
@@ -73,13 +99,21 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({ iceServers: ice }));
     return;
   }
+  let immutable = false;
+  const vm = p.match(/^\/v\/[0-9a-f]{6,40}(\/.*)$/);
+  if (vm) { p = vm[1]; immutable = true; }
+  if (p === "/" || p === "/index.html") {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" });
+    res.end(indexHtml());
+    return;
+  }
   let base = path.join(ROOT, "public"), rel = p;
   if (p.startsWith("/shared/")) { base = path.join(ROOT, "shared"); rel = p.slice(7); }
   else if (p.startsWith("/courses/")) { base = COURSE_DIR; rel = p.slice(8); }
   if (rel === "/" || rel === "") rel = "/index.html";
   const file = path.normalize(path.join(base, rel));
   if (!file.startsWith(base)) { res.writeHead(403); res.end(); return; }
-  serveFile(res, file);
+  serveFile(res, file, immutable);
 });
 
 // ------------------------------------------------------------ rooms
