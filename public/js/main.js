@@ -406,7 +406,7 @@ async function initTitle() {
 // ------------------------------------------------------------ play: messages
 function resetPlay() {
   Object.assign(S, { state: null, hole: null, holeIdx: null, view: null, cam: null, turnKey: null, anim: null,
-    banner: null, pending: [], showMap: false, mapTimer: 0, showCard: false, overhead: null, remoteAim: null,
+    banner: null, pending: [], showMap: localStorage.getItem("fw386-map") !== "0", mapTimer: 0, showCard: false, overhead: null, remoteAim: null,
     remoteClub: null, waitingShot: false, shotFired: false, course: null, courseFile: null, devBanner: null, mullAsk: null, lastShotPid: null });
   S.swing.reset();
 }
