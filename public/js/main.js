@@ -9,6 +9,7 @@ import { RendererPlus } from "./render_plus.js";
 import { unlockAudio, play } from "./audio.js";
 import { Voice } from "./voice.js";
 import { ChatWindow } from "./chatwin.js";
+import { openBuilder } from "./builder.js";
 
 const voice = new Voice();
 window.__voiceRef = voice;   // for debugging
@@ -233,6 +234,7 @@ function toTitle(msg) {
   $("screen-title").classList.remove("hidden");
   $("screen-lobby").classList.add("hidden");
   $("screen-tour").classList.add("hidden");
+  $("screen-builder").classList.add("hidden");
   $("title-msg").textContent = msg || "";
 }
 
@@ -357,15 +359,28 @@ function enterPlay() {
 
 // ------------------------------------------------------------ courses
 const courseCache = new Map();
+// the course menus (start screen, lobby, tournaments); builder copies are marked
+async function refreshCourses() {
+  try { S.courses = await (await fetch("/api/courses", { cache: "no-store" })).json(); } catch { S.courses = S.courses || []; }
+  const label = (c) => `${escapeHtml(c.name)} (${c.holes} holes, par ${c.pars.reduce((a, b) => a + b, 0)})${c.custom ? " \u00B7 custom" : ""}`;
+  const opts = S.courses.map(c => `<option value="${c.file}">${label(c)}</option>`).join("");
+  for (const id of ["course", "lobby-course", "tour-course"]) {
+    const el = $(id), was = el.value;
+    el.innerHTML = opts;
+    if (was && S.courses.some(c => c.file === was)) el.value = was;
+  }
+  return S.courses;
+}
 async function loadCourse(file) {
-  if (!courseCache.has(file)) {
-    courseCache.set(file, (async () => {
-      const v = (S.courses || []).find(c => c.file === file)?.v;
+  const v = (S.courses || []).find(c => c.file === file)?.v;
+  const key = `${file}?${v || ""}`;   // a course edited in the builder gets a new version
+  if (!courseCache.has(key)) {
+    courseCache.set(key, (async () => {
       const spec = await (await fetch(`/courses/${encodeURIComponent(file)}${v ? `?v=${v}` : ""}`)).json();
       return new Course(spec).prepare();
     })());
   }
-  return courseCache.get(file);
+  return courseCache.get(key);
 }
 
 async function loadMenuBackground() {
@@ -394,9 +409,7 @@ async function initTitle() {
   $("swingstyle").addEventListener("change", e => setSwingStyle(e.target.value));
   const params = new URLSearchParams(location.search);
   if (params.get("room")) $("code").value = params.get("room");
-  try { S.courses = await (await fetch("/api/courses")).json(); } catch { S.courses = []; }
-  const opts = S.courses.map(c => `<option value="${c.file}">${escapeHtml(c.name)} (${c.holes} holes, par ${c.pars.reduce((a, b) => a + b, 0)})</option>`).join("");
-  $("course").innerHTML = opts; $("lobby-course").innerHTML = opts; $("tour-course").innerHTML = opts;
+  await refreshCourses();
   loadMenuBackground();
   const saved = sessionStorage.getItem("fw386");
   if (saved) { S.session = JSON.parse(saved); connect(); }
@@ -1751,6 +1764,12 @@ function showTourBoard(t) {
 }
 
 $("btn-tours").onclick = () => { unlockAudio(); showTourPick(); };
+$("btn-builder").onclick = () => {
+  unlockAudio();
+  $("screen-title").classList.add("hidden");
+  openBuilder({ courses: () => S.courses, refreshCourses, loadCourse, startFile: $("course").value,
+                onBack: (file) => { $("screen-title").classList.remove("hidden"); if (file) { $("course").value = file; S.menuBg = null; loadMenuBackground(); } } });
+};
 $("btn-tour-back").onclick = () => { S.tour = null; const u = new URL(location.href); u.searchParams.delete("tour"); history.replaceState(null, "", u); toTitle(""); };
 $("btn-tour-other").onclick = () => showTourPick();
 $("btn-tour-open").onclick = () => {

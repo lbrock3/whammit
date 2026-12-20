@@ -27,16 +27,31 @@ const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; cha
 
 // ------------------------------------------------------------ courses
 
+// Courses made in the course builder are saved with the leaderboards (DATA_DIR/courses), so a
+// new deploy from GitHub doesn't remove them.  Their files are named "user-...json".
+const USER_COURSE_DIR = path.join(process.env.DATA_DIR || path.join(ROOT, "data"), "courses");
+fs.mkdirSync(USER_COURSE_DIR, { recursive: true });
+const courseDirFor = (f) => /^user-[a-z0-9-]+\.json$/.test(f) ? USER_COURSE_DIR : COURSE_DIR;
+const coursePath = (f) => path.join(courseDirFor(f), path.basename(f));
+const courseInfoCache = new Map();   // path -> { mtime, info }: big course files are read once
 function listCourses() {
   const out = [];
-  for (const f of fs.readdirSync(COURSE_DIR).sort()) {
-    if (!f.endsWith(".json")) continue;
-    try {
-      const text = fs.readFileSync(path.join(COURSE_DIR, f), "utf8"), spec = JSON.parse(text);
-      // version tag so browsers fetch a rebuilt course instead of a cached copy
-      const v = crypto.createHash("sha1").update(text).digest("hex").slice(0, 10);
-      out.push({ file: f, name: spec.name, holes: spec.holes.length, pars: spec.holes.map(h => h.par), v, hidden: !!spec.hidden });
-    } catch (e) { console.log(`Could not read course ${f}: ${e.message}`); }
+  for (const dir of [COURSE_DIR, USER_COURSE_DIR]) {
+    for (const f of fs.readdirSync(dir).sort()) {
+      if (!f.endsWith(".json") || (dir === USER_COURSE_DIR) !== f.startsWith("user-")) continue;
+      const full = path.join(dir, f);
+      try {
+        const mtime = fs.statSync(full).mtimeMs, hit = courseInfoCache.get(full);
+        if (hit && hit.mtime === mtime) { out.push(hit.info); continue; }
+        const text = fs.readFileSync(full, "utf8"), spec = JSON.parse(text);
+        // version tag so browsers fetch a rebuilt course instead of a cached copy
+        const v = crypto.createHash("sha1").update(text).digest("hex").slice(0, 10);
+        const info = { file: f, name: spec.name, holes: spec.holes.length, pars: spec.holes.map(h => h.par), v,
+                       hidden: !!spec.hidden, custom: dir === USER_COURSE_DIR, base: spec.base || null };
+        courseInfoCache.set(full, { mtime, info });
+        out.push(info);
+      } catch (e) { console.log(`Could not read course ${f}: ${e.message}`); }
+    }
   }
   return out;
 }
@@ -80,6 +95,95 @@ function serveFile(res, file, immutable = false) {
   });
 }
 
+// ------------------------------------------------------------ course builder (stage 1)
+// Edits to an existing course: tees, pin positions, par, hole names and trees.  Edits are
+// always saved as a copy (a builder course can then be edited again in place), and only
+// someone with the builder password can save or delete.
+const BUILDER_HASH = process.env.BUILDER_PASSWORD
+  ? crypto.createHash("sha256").update("jtii-builder:" + process.env.BUILDER_PASSWORD).digest("hex")
+  : "2de115ddb02f9194f8d9b9f358f8e9964102a9aa9373f116f1196762ac41042a";   // sha256 of the default password (not stored in plain text)
+function builderOk(pw) {
+  const h = crypto.createHash("sha256").update("jtii-builder:" + String(pw || "")).digest();
+  const want = Buffer.from(BUILDER_HASH, "hex");
+  return h.length === want.length && crypto.timingSafeEqual(h, want);
+}
+function readBody(req, limit = 2e6) {
+  return new Promise((resolve, reject) => {
+    let n = 0; const chunks = [];
+    req.on("data", c => { n += c.length; if (n > limit) { reject(new Error("too big")); req.destroy(); } else chunks.push(c); });
+    req.on("end", () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}")); } catch (e) { reject(e); } });
+    req.on("error", reject);
+  });
+}
+const num = (v, lo, hi) => { const x = Number(v); return Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : null; };
+const pt = (p, W, L) => Array.isArray(p) && num(p[0], 0, W) !== null && num(p[1], 0, L) !== null
+  ? [Math.round(num(p[0], 0.5, W - 0.5) * 10) / 10, Math.round(num(p[1], 0.5, L - 0.5) * 10) / 10] : null;
+function applyEdits(spec, edits) {
+  for (const e of edits.holes || []) {
+    const h = spec.holes[e.i | 0];
+    if (!h || (e.i | 0) !== e.i) continue;
+    const W = h.width, L = h.length;
+    if (typeof e.name === "string") h.name = e.name.trim().slice(0, 40) || h.name;
+    if ([3, 4, 5, 6].includes(e.par)) h.par = e.par;
+    if (e.tee) { const t = pt(e.tee, W, L); if (t) h.tee = t; }
+    if (Array.isArray(e.pins)) {
+      const pins = e.pins.map(q => pt(q, W, L)).filter(Boolean).slice(0, 8);
+      if (pins.length) h.pins = pins;
+    }
+    if (Array.isArray(e.trees)) {   // the hole's full list of placed trees: [x, y, height, radius, kind]
+      h.extra_trees = e.trees.slice(0, 6000).map(t => {
+        const q = pt(t, W, L);
+        if (!q) return null;
+        return [q[0], q[1], num(t[2], 4, 40) ?? 18, num(t[3], 1, 8) ?? 3, [0, 1, 2].includes(t[4]) ? t[4] : 0];
+      }).filter(Boolean);
+    }
+    // yardage: tee -> the hole's corners -> green centre
+    const pts = [h.tee, ...(h.route || []), h.green && h.green.center ? h.green.center : h.pins[0]];
+    let y = 0; for (let k = 1; k < pts.length; k++) y += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
+    h.yardage = Math.round(y);
+  }
+}
+async function builderApi(req, res, action) {
+  const send = (code, obj) => { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(obj)); };
+  if (req.method !== "POST") return send(405, { ok: false, error: "POST only" });
+  let body;
+  try { body = await readBody(req); } catch { return send(400, { ok: false, error: "Bad request" }); }
+  if (!builderOk(body.password)) return send(403, { ok: false, error: "Wrong builder password." });
+  if (action === "login") return send(200, { ok: true });
+  COURSES = listCourses();
+  if (action === "save") {
+    const base = COURSES.find(c => c.file === body.base);
+    if (!base) return send(404, { ok: false, error: "That course isn't on the server." });
+    let spec;
+    try { spec = JSON.parse(fs.readFileSync(coursePath(base.file), "utf8")); } catch { return send(500, { ok: false, error: "Could not read the course." }); }
+    applyEdits(spec, body.edits || {});
+    const name = String(body.name || "").trim().slice(0, 60) || `${spec.name} (copy)`;
+    let file;
+    if (base.custom && body.overwrite) file = base.file;       // a builder copy is edited in place
+    else {
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "course";
+      file = `user-${slug}-${crypto.randomBytes(3).toString("hex")}.json`;
+      spec.base = base.custom ? (base.base || base.file) : base.file;   // the real course it came from
+    }
+    spec.name = name;
+    delete spec.hidden;
+    const tmp = path.join(USER_COURSE_DIR, file + ".tmp");
+    fs.writeFileSync(tmp, JSON.stringify(spec));
+    fs.renameSync(tmp, path.join(USER_COURSE_DIR, file));
+    COURSES = listCourses();
+    return send(200, { ok: true, file, name });
+  }
+  if (action === "delete") {
+    const c = COURSES.find(x => x.file === body.file && x.custom);
+    if (!c) return send(404, { ok: false, error: "Only builder copies can be deleted." });
+    if (TOURS.usesCourse && TOURS.usesCourse(c.file)) return send(409, { ok: false, error: "A tournament uses this course, so it can't be deleted." });
+    fs.unlinkSync(path.join(USER_COURSE_DIR, c.file));
+    COURSES = listCourses();
+    return send(200, { ok: true });
+  }
+  send(404, { ok: false, error: "Unknown action" });
+}
+
 const server = http.createServer((req, res) => {
   // keep the site out of Google and other search engines (it's a private family game)
   res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
@@ -93,6 +197,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (p === "/healthz") { res.writeHead(200); res.end("ok"); return; }
+  if (p.startsWith("/api/builder/")) { builderApi(req, res, p.slice(13)); return; }
   if (p === "/robots.txt") {
     // crawlers may fetch pages so they see the noindex and drop them; they're told not to index anything
     res.writeHead(200, { "Content-Type": "text/plain" });
@@ -118,7 +223,7 @@ const server = http.createServer((req, res) => {
   }
   let base = path.join(ROOT, "public"), rel = p;
   if (p.startsWith("/shared/")) { base = path.join(ROOT, "shared"); rel = p.slice(7); }
-  else if (p.startsWith("/courses/")) { base = COURSE_DIR; rel = p.slice(8); }
+  else if (p.startsWith("/courses/")) { base = courseDirFor(path.basename(p)); rel = "/" + path.basename(p); }
   if (rel === "/" || rel === "") rel = "/index.html";
   const file = path.normalize(path.join(base, rel));
   if (!file.startsWith(base)) { res.writeHead(403); res.end(); return; }
@@ -300,7 +405,7 @@ io.on("connection", (socket) => {
     }
     room.starting = true;
     try {
-      const spec = JSON.parse(fs.readFileSync(path.join(COURSE_DIR, room.courseFile), "utf8"));
+      const spec = JSON.parse(fs.readFileSync(coursePath(room.courseFile), "utf8"));
       await room.game.start(spec, room.courseFile, room.settings);
       if (tour) for (const p of room.game.players) p.entry = TOURS.addEntry(tour, p.name, p.difficulty).id;
       broadcastState(room);

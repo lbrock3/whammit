@@ -49,6 +49,8 @@ export class Tournaments {
     }
   }
 
+  usesCourse(file) { for (const t of this.all.values()) if (t.courseFile === file) return true; return false; }
+
   get(code) {
     return this.all.get(String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^([A-Z]+)(\d+)$/, "$1-$2")) || null;
   }

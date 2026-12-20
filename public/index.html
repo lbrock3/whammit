@@ -68,12 +68,64 @@
         </div>
         <div class="divider"><span>or play a tournament</span></div>
         <button id="btn-tours" class="btn">Tournaments  &middot;  official rounds and leaderboards</button>
+        <button id="btn-builder" class="btn">Course builder</button>
         <p id="title-msg" class="msg"></p>
       </div>
     </div>
   </section>
 
   <!-- tournaments -->
+  <!-- course builder (stage 1: edit a copy of a course) -->
+  <section id="screen-builder" class="screen hidden">
+    <div class="win wide">
+      <div class="titlebar"><span class="tag-hole">BUILDER</span>Course builder</div>
+      <div class="body">
+        <div id="bld-login" class="row">
+          <input id="bld-pass" type="password" placeholder="Builder password" autocomplete="off">
+          <button id="bld-unlock" class="btn primary">Unlock</button>
+          <button id="bld-back0" class="btn">Back</button>
+        </div>
+        <div id="bld-editor" class="bld hidden">
+          <div class="bld-side">
+            <label>Course to edit <select id="bld-course"></select></label>
+            <div class="row bld-hole">
+              <button id="bld-prev" class="btn">&lsaquo;</button>
+              <select id="bld-hole"></select>
+              <button id="bld-next" class="btn">&rsaquo;</button>
+            </div>
+            <div class="row">
+              <label class="grow">Hole name <input id="bld-name" maxlength="40"></label>
+              <label>Par <select id="bld-par"><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+            </div>
+            <div class="bld-tools" id="bld-tools">
+              <button data-tool="tee" class="btn">Move tee</button>
+              <button data-tool="pin" class="btn">Pins</button>
+              <button data-tool="pine" class="btn">Add pine</button>
+              <button data-tool="oak" class="btn">Add oak</button>
+              <button data-tool="remove" class="btn">Remove tree</button>
+              <button id="bld-zoom" class="btn">Zoom to green</button>
+            </div>
+            <p id="bld-help" class="bld-help"></p>
+            <p id="bld-info" class="bld-info"></p>
+            <label>Save as <input id="bld-copyname" maxlength="60" placeholder="Name for your copy"></label>
+            <div class="row bld-save">
+              <button id="bld-save" class="btn primary">Save as a copy</button>
+              <button id="bld-update" class="btn hidden">Save changes</button>
+            </div>
+            <div class="row">
+              <button id="bld-undo" class="btn">Undo all changes</button>
+              <button id="bld-delete" class="btn hidden">Delete this copy</button>
+              <button id="bld-back" class="btn">Back</button>
+            </div>
+            <p id="bld-msg" class="msg"></p>
+          </div>
+          <div class="bld-mapwrap"><canvas id="bld-map" width="600" height="800"></canvas></div>
+        </div>
+        <p id="bld-msg0" class="msg"></p>
+      </div>
+    </div>
+  </section>
+
   <section id="screen-tour" class="screen hidden">
     <div class="win wide">
       <div class="titlebar"><span class="tag-hole">TOURNAMENT</span><span id="tour-title">Official rounds</span></div>

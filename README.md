@@ -280,3 +280,14 @@ MIT. Imported course data credits OpenStreetMap contributors (ODbL) and USGS 3DE
 **iPhone landscape:** Safari's toolbars cover part of the window that `100vh` reports, which cut off the top and bottom of the game. The stage is now sized from the height you can actually see (`visualViewport`), and kept clear of the notch with the safe-area insets. For no toolbars at all, use Safari's Share > **Add to Home Screen** and open the game from its icon.
 
 **Kept out of search engines:** every response carries `X-Robots-Tag: noindex, nofollow, noarchive`, the page has the same robots meta tag, and `/robots.txt` lets crawlers in so they can see that and drop the site. (Don't add `Disallow` there: a crawler that can't fetch a page never sees its noindex.)
+
+## Course builder (stage 1)
+
+**Course builder** on the start screen asks for the builder password (only its hash is in the code; set an environment variable `BUILDER_PASSWORD` on the host to change it). Then pick a course and, hole by hole:
+
+- **Move tee:** click where the tee should go (it warns if that isn't a tee box)
+- **Pins:** click the green to add a hole location, click a flag to remove one (1 to 8; the game picks one each round)
+- **Add pine / Add oak / Remove tree:** plant or remove placed trees (trees a generated course grows by itself can't be removed yet)
+- **Hole name** and **Par**; **Zoom to green** for close work
+
+The yardage updates as the tee moves. **Save as a copy** writes a new course (`user-...json`) in `DATA_DIR/courses` (next to the tournament leaderboards, so deploys don't remove it); the original is never changed. A copy can be reopened and updated with **Save changes**, or deleted (not while a tournament uses it). Copies show in every course menu marked "custom".
