@@ -318,7 +318,9 @@ export class RendererPlus {
     for (const [depth, side, i] of items) {
       const [x, y, th, rad, kind] = trees[i];
       const sp = this.sprites[kind][i % 3];
-      const widthY = kind === PINE ? rad * 3.0 : rad * 2.5;
+      // broadleaf crowns keep the picture's own proportions, so tall oaks don't get squeezed into lollipops
+      const widthY = kind === PINE ? rad * 3.0 : Math.max(rad * 2.5, th * sp.w / sp.h * 0.95);
+      const flip = (i * 2654435761 >>> 0) % 2 === 1;   // mirror half the trees so neighbours differ
       const hpx = th / depth * cam.f, wpx = widthY / depth * cam.f;
       if (hpx < 2) continue;
       const lv = Math.max(0, Math.min(sp.levels.length - 1, Math.floor(Math.log2(sp.h / hpx))));
@@ -335,7 +337,7 @@ export class RendererPlus {
         for (let xx = xa; xx < xb; xx++) {
           const p = yy * W + xx;
           if (zbuf[p] <= depth) continue;
-          const fx = (xx + 0.5 - x0) / wpx * L.w - 0.5;
+          const fx0 = (xx + 0.5 - x0) / wpx * L.w - 0.5, fx = flip ? L.w - 1 - fx0 : fx0;
           let cr, cg, cb, a;
           if (smooth) {
             const x0i = Math.max(0, Math.min(L.w - 2, Math.floor(fx))), y0i = Math.max(0, Math.min(L.h - 2, Math.floor(fy)));
