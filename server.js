@@ -299,7 +299,10 @@ const server = http.createServer((req, res) => {
 const io = new Server(server, { maxHttpBufferSize: 1e6, pingInterval: 20000, pingTimeout: 25000 });
 const rooms = new Map();
 // game codes: four digits, 1000-9999 (easy to read out and type on a phone)
+// A new game gets the family's usual code, 3092, unless a game is already using it.
+const DEFAULT_CODE = "3092";
 function newCode() {
+  if (!rooms.has(DEFAULT_CODE)) return DEFAULT_CODE;
   for (let i = 0; i < 20000; i++) {
     const code = String(crypto.randomInt(1000, 10000));
     if (!rooms.has(code)) return code;
