@@ -35,7 +35,7 @@ function listCourses() {
       const text = fs.readFileSync(path.join(COURSE_DIR, f), "utf8"), spec = JSON.parse(text);
       // version tag so browsers fetch a rebuilt course instead of a cached copy
       const v = crypto.createHash("sha1").update(text).digest("hex").slice(0, 10);
-      out.push({ file: f, name: spec.name, holes: spec.holes.length, pars: spec.holes.map(h => h.par), v });
+      out.push({ file: f, name: spec.name, holes: spec.holes.length, pars: spec.holes.map(h => h.par), v, hidden: !!spec.hidden });
     } catch (e) { console.log(`Could not read course ${f}: ${e.message}`); }
   }
   return out;
@@ -86,7 +86,8 @@ const server = http.createServer((req, res) => {
   if (p === "/api/courses") {
     COURSES = listCourses();
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify(COURSES));
+    // hidden courses stay playable for old tournaments and tests, but aren't offered
+    res.end(JSON.stringify(COURSES.filter(c => !c.hidden)));
     return;
   }
   if (p === "/healthz") { res.writeHead(200); res.end("ok"); return; }
@@ -225,7 +226,7 @@ io.on("connection", (socket) => {
     const code = newCode();
     const clientId = crypto.randomUUID(), token = crypto.randomUUID();
     const room = { code, game: new Game(), clients: new Map(), host: clientId, chat: [], voice: new Map(),
-                   courseFile: safeCourse(course) || (COURSES[0] || {}).file, emptySince: null,
+                   courseFile: safeCourse(course) || (COURSES.find(c => !c.hidden) || COURSES[0] || {}).file, emptySince: null,
                    settings: cleanSettings(settings || DEFAULT_SETTINGS), tournament: tour ? tour.code : null };
     if (tour) room.game.condSeed = tour.seed;
     rooms.set(code, room);

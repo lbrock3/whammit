@@ -184,7 +184,7 @@ Check **Logs** if something goes wrong: the start-up line reads `Just Tap It In 
 
 ## Courses
 
-Courses are JSON files in `courses/`. Every file there appears in the course menu automatically, so adding a course means dropping in the file and pushing. The included **Pinecrest Hollow** is an original 9-hole course, built from simple shapes:
+Courses are JSON files in `courses/`. Every file there appears in the course menu automatically, so adding a course means dropping in the file and pushing. A course with `"hidden": true` is left out of the menu but still works for old tournaments and the tests. **Pinecrest Hollow**, an original 9-hole course built from simple shapes, is hidden that way:
 
 ```json
 {
