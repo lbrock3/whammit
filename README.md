@@ -264,3 +264,5 @@ MIT. Imported course data credits OpenStreetMap contributors (ODbL) and USGS 3DE
 **Power guide:** a cyan mark (with a dot just outside the ring) shows the power a perfect swing needs with the club and aim you have: for an approach, where the ball comes to rest at the pin's distance (wind, slope, roll and Draw/Fade included); for a putt, rolling about a foot past the cup. It only appears when the club can reach. Turn it off in the Menu.
 
 **Swing style:** pick *Hold and release (Links 386)* or *Three clicks* on the start screen (or in the Menu during a game). The choice is remembered on that device.
+
+**Aiming pole limit:** clicking or dragging on the hole map (or the green) never puts the aiming pole farther than the selected club can go: a full shot's distance, a full chip, or the putter's reach on this green. Changing club or shot type pulls the pole back in if needed.

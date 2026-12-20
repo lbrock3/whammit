@@ -644,7 +644,7 @@ function placePole(sx, sy) {
   const dist = Math.hypot(g[0] - bx, g[1] - by);
   if (dist < 0.4) return;
   S.aimYaw = Math.atan2(g[0] - bx, g[1] - by);
-  S.aimDist = dist;
+  S.aimDist = Math.min(dist, clubMax());
   const now = performance.now();
   if (now - lastAimSent > 90) { lastAimSent = now; sendAim(); }
 }
@@ -673,7 +673,7 @@ function changeClub(d) {
     S.aimDist = isPutter(S.club) ? ballInfo(p).d : null;
     renderView();
   }
-  sendAim(); play("tick");
+  clampAim(); sendAim(); play("tick");
 }
 
 function nudgeAim(deg) {
@@ -787,7 +787,7 @@ function aimFromMap(x, y, dragging = false) {
   const dist = Math.hypot(wx - bx, wy - by);
   if (dist < 0.5) return;
   S.aimYaw = Math.atan2(wx - bx, wy - by);
-  S.aimDist = dist;
+  S.aimDist = Math.min(dist, clubMax());
   if (!dragging) checkAimInView();
   const now = performance.now();
   if (now - lastAimSent > 90) { lastAimSent = now; sendAim(); }
@@ -829,7 +829,13 @@ function update(dt) {
 // long iron at full power).  Picked per shot (D cycles them); every turn starts on Straight.
 const SHAPES = [[-1, "Draw"], [0, "Straight"], [1, "Fade"], [2, "Chip"]];
 const CHIP_REACH = (club) => Math.max(8, Math.min(25, 10 + (13 - club) * 1.3));   // full-chip carry, yd
-function setShape(v) { if (myTurn() && S.swing.state === "idle") { S.shape = v === 2 && S.club < 4 ? 0 : v; play("tick"); } }
+// the farthest the selected club can go: the aiming pole is never placed beyond it
+function clubMax(club = S.club, shape = S.shape) {
+  if (isPutter(club)) return putterReach(club, S.hole);
+  return shape === 2 && club >= 4 ? CHIP_REACH(club) : CLUBS[club][1];
+}
+function clampAim() { if (S.aimDist != null) S.aimDist = Math.min(S.aimDist, clubMax()); }
+function setShape(v) { if (myTurn() && S.swing.state === "idle") { S.shape = v === 2 && S.club < 4 ? 0 : v; clampAim(); sendAim(); play("tick"); } }
 function drawShapeButtons() {
   if (!myTurn() || isPutter(S.club)) return;
   const idle = S.swing.state === "idle";
@@ -1021,7 +1027,8 @@ function drawMap() {
     const club = mine ? S.club : (S.remoteClub ?? S.club);
     const picked = mine ? S.aimDist : S.remoteAimDist;
     const d2 = Math.hypot(S.hole.pin[0] - bx, S.hole.pin[1] - by);
-    const reach = picked ?? (isPutter(club) ? d2 : Math.min(d2, CLUBS[club][1]));
+    const base = picked ?? (isPutter(club) ? d2 : Math.min(d2, CLUBS[club][1]));
+    const reach = Math.min(base, mine ? clubMax(club) : isPutter(club) ? putterReach(club, S.hole) : CLUBS[club][1]);
     const yaw = mine ? S.aimYaw : (S.remoteAim ?? S.aimYaw);
     const [mx, my] = P(bx + Math.sin(yaw) * reach, by + Math.cos(yaw) * reach);
     ctx.strokeStyle = GOLD; ctx.lineWidth = 1; ctx.setLineDash([3, 2]);
