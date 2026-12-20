@@ -260,3 +260,7 @@ tools/               real-course importer (Python)
 ## License
 
 MIT. Imported course data credits OpenStreetMap contributors (ODbL) and USGS 3DEP (public domain).
+
+**Power guide:** a cyan mark (with a dot just outside the ring) shows the power a perfect swing needs with the club and aim you have: for an approach, where the ball comes to rest at the pin's distance (wind, slope, roll and Draw/Fade included); for a putt, rolling about a foot past the cup. It only appears when the club can reach. Turn it off in the Menu.
+
+**Swing style:** pick *Hold and release (Links 386)* or *Three clicks* on the start screen (or in the Menu during a game). The choice is remembered on that device.

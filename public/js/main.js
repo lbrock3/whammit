@@ -378,6 +378,8 @@ async function loadMenuBackground() {
 async function initTitle() {
   $("names").value = localStorage.getItem("fw386-names") || "";
   if (DIFF[localStorage.getItem("fw386-diff")]) $("difficulty").value = localStorage.getItem("fw386-diff");
+  $("swingstyle").value = S.swingStyle;
+  $("swingstyle").addEventListener("change", e => setSwingStyle(e.target.value));
   const params = new URLSearchParams(location.search);
   if (params.get("room")) $("code").value = params.get("room");
   try { S.courses = await (await fetch("/api/courses")).json(); } catch { S.courses = []; }
@@ -594,7 +596,12 @@ const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 // Swing style.  "links": the Links 386 way - press and HOLD for the backswing, let go to
 // set the power, then press once more at the snap line.  "three": tap three times.
 S.swingStyle = localStorage.getItem("fw386-swing") === "three" ? "three" : "links";
-function setSwingStyle(v) { S.swingStyle = v; localStorage.setItem("fw386-swing", v); if (S.swing.state !== "done") S.swing.reset(); }
+S.showGuide = localStorage.getItem("fw386-guide") !== "0";
+function setSwingStyle(v) {
+  S.swingStyle = v === "three" ? "three" : "links"; localStorage.setItem("fw386-swing", S.swingStyle);
+  if (S.swing.state !== "done") S.swing.reset();
+  const sel = document.getElementById("swingstyle"); if (sel) sel.value = S.swingStyle;
+}
 // press (key down / pointer down) and release (key up / pointer up) for the hold swing
 function swingPress() {
   if (S.swingStyle !== "links") { swingClick(); return; }
@@ -1213,6 +1220,12 @@ function drawGauge() {
   };
   tick(0, WHITE, 3, 9, 10);        // snap line
   tick(100, WHITE, 2, 8, 9);       // full power
+  const ideal = mine && sw.state !== "done" && S.showGuide ? idealPower() : null;
+  if (ideal !== null) {               // power guide: cyan mark plus a little pointer outside the ring
+    tick(ideal, "#5ad1ff", 3, 9, 12);
+    const a = gA(ideal), ox = cx + Math.cos(a) * (r + 15), oy = cy + Math.sin(a) * (r + 15);
+    ctx.fillStyle = "#5ad1ff"; ctx.beginPath(); ctx.arc(ox, oy, 2.6, 0, 7); ctx.fill();
+  }
   if (sw.power !== null) tick(sw.power, "#ff3b30", 3, 9, 10);
   if (sw.acc !== null) tick(sw.acc, "#fff000", 3, 9, 10);
   if (sw.state === "back" || sw.state === "down") tick(sw.pos, WHITE, 2, 13, 13);
@@ -1249,6 +1262,37 @@ function drawGauge() {
     rrect(cx - lw / 2, cy + R + 3, lw, 14, 3, PANEL);
     text(label, cx, cy + R + 6, WHITE, FONT(7.5), "center");
   }
+}
+
+// ---- power guide: where on the gauge a perfect swing stops the ball at the pin
+// (approach shots) or rolls a putt about a foot past the cup on the current aim.
+S.guide = null; S.guideKey = null; S.guideAt = 0;
+function idealPower() {
+  const st = S.state;
+  if (!st || st.phase !== "playing" || !myTurn() || S.anim || !S.hole) return null;
+  const p = st.players[st.turn], [bx, by] = p.ball, [px, py] = S.hole.pin;
+  const d = Math.hypot(px - bx, py - by), putt = isPutter(S.club);
+  if (S.club === DEVASTATOR || (!putt && d > CLUBS[S.club][1] * 1.15)) return null;
+  const shape = putt || (S.shape === 2 && S.club < 4) ? 0 : (S.shape || 0);
+  const key = JSON.stringify([st.hole, p.ball, S.hole.pin, S.club, S.aimYaw.toFixed(3), shape, st.wind]);
+  const now = performance.now();
+  if (key !== S.guideKey) { S.guideKey = key; S.guideAt = now; S.guide = undefined; }
+  if (S.guide !== undefined) return S.guide;
+  if (now - S.guideAt < 120) return null;            // wait for the aim to settle
+  const target = putt ? d + 0.4 : d, wind = putt ? [0, 0] : st.wind;
+  const reach = (pw) => {
+    const r = simulateShot(S.hole, p.ball, S.aimYaw, S.club, pw, 0, wind, 0, shape);
+    if (r.outcome === "holed") return target;
+    const e = r.end || r.path[r.path.length - 1];
+    if (!e) return 0;
+    // progress toward the pin along the aim
+    return (e[0] - bx) * Math.sin(S.aimYaw) + (e[1] - by) * Math.cos(S.aimYaw);
+  };
+  let lo = 0.02, hi = 1.0;
+  if (reach(hi) < target * 0.97) { S.guide = null; return null; }   // can't get there with this club
+  for (let i = 0; i < 13; i++) { const mid = (lo + hi) / 2; if (reach(mid) < target) lo = mid; else hi = mid; }
+  S.guide = Math.round((lo + hi) * 50);
+  return S.guide;
 }
 
 function gaugeHit(x, y) { return Math.hypot(x - GAUGE.cx, y - GAUGE.cy) <= GAUGE.R; }
@@ -1328,10 +1372,11 @@ function drawMenu() {
     [`Graphics: ${GFX === "classic" ? "classic 386" : "enhanced"}`, toggleGraphics],
     [`Chat: ${S.chatStyle === "fade" ? "fading lines" : "text box window"}`, () => setChatStyle(S.chatStyle === "fade" ? "window" : "fade")],
     [`Swing: ${S.swingStyle === "links" ? "hold and release (Links 386)" : "three clicks"}`, () => setSwingStyle(S.swingStyle === "links" ? "three" : "links"), S.swing.state === "idle"],
+    [`Power guide on the gauge: ${S.showGuide ? "on" : "off"}`, () => { S.showGuide = !S.showGuide; localStorage.setItem("fw386-guide", S.showGuide ? "1" : "0"); }, true],
     ["Leave the game", () => { S.menuOpen = false; leaveGame(); }],
     ["Close", () => { S.menuOpen = false; }],
   ];
-  rows.forEach(([l, fn, ok], i) => button(l, x + 12, y + 30 + i * 28, w - 24, 22, fn, ok !== false, i === rows.length - 1 ? "gold" : "dark"));
+  rows.forEach(([l, fn, ok], i) => button(l, x + 12, y + 30 + i * 26, w - 24, 21, fn, ok !== false, i === rows.length - 1 ? "gold" : "dark"));
 }
 function toggleGraphics() {
   GFX = GFX === "classic" ? "enhanced" : "classic";
