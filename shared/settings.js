@@ -53,7 +53,24 @@ export const TAP_INS = {
   "3": { label: "Inside 3 ft", feet: 3 },
 };
 
-export const DEFAULT_SETTINGS = { wind: "normal", greens: "medium", firmness: "medium", mulligans: "off", scoring: "stroke", tapins: "off" };
+// Which holes to play.  "pick" plays the hole numbers in picked (1 = the first hole), in
+// course order.  On a course of 9 holes or fewer, front and back both mean all of them.
+export const HOLE_SETS = {
+  all:   { label: "All holes" },
+  front: { label: "Front 9" },
+  back:  { label: "Back 9" },
+  pick:  { label: "Pick holes..." },
+};
+// the course hole indexes (0-based) a round plays, given the course's number of holes
+export function holeOrder(settings, n) {
+  const s = cleanSettings(settings), all = [...Array(n).keys()];
+  if (s.holes === "front") return n > 9 ? all.slice(0, 9) : all;
+  if (s.holes === "back") return n > 9 ? all.slice(9) : all;
+  if (s.holes === "pick") { const k = s.picked.map(h => h - 1).filter(i => i < n); return k.length ? k : all; }
+  return all;
+}
+
+export const DEFAULT_SETTINGS = { wind: "normal", greens: "medium", firmness: "medium", mulligans: "off", scoring: "stroke", tapins: "off", holes: "all", picked: [] };
 
 export function cleanSettings(s = {}) {
   s = s || {};
@@ -62,13 +79,17 @@ export function cleanSettings(s = {}) {
            firmness: GREEN_FIRMNESS[s.firmness] ? s.firmness : DEFAULT_SETTINGS.firmness,
            mulligans: MULLIGAN_RULES[s.mulligans] ? s.mulligans : DEFAULT_SETTINGS.mulligans,
            scoring: SCORING[s.scoring] ? s.scoring : DEFAULT_SETTINGS.scoring,
-           tapins: TAP_INS[s.tapins] ? String(s.tapins) : DEFAULT_SETTINGS.tapins };
+           tapins: TAP_INS[s.tapins] ? String(s.tapins) : DEFAULT_SETTINGS.tapins,
+           holes: HOLE_SETS[s.holes] ? s.holes : DEFAULT_SETTINGS.holes,
+           picked: [...new Set((Array.isArray(s.picked) ? s.picked : []).map(Number).filter(h => Number.isInteger(h) && h >= 1 && h <= 36))].sort((a, b) => a - b) };
 }
 export const describeSettings = (s, withMulligans = true) =>
   `Wind: ${WIND_LEVELS[s.wind].label} \u00B7 Greens: ${GREEN_SPEEDS[s.greens].label} (stimp ${GREEN_SPEEDS[s.greens].stimp}), ${GREEN_FIRMNESS[s.firmness || "medium"].label.toLowerCase()}` +
   (withMulligans ? ` \u00B7 Mulligans: ${s.mulligans === "off" ? "none" : MULLIGAN_RULES[s.mulligans].label.toLowerCase()}` : "") +
   (s.scoring === "skins" ? " \u00B7 Skins game" : "") +
-  (TAP_INS[s.tapins] && s.tapins !== "off" ? ` \u00B7 Tap-ins inside ${s.tapins} ft` : "");
+  (TAP_INS[s.tapins] && s.tapins !== "off" ? ` \u00B7 Tap-ins inside ${s.tapins} ft` : "") +
+  (s.holes === "front" ? " \u00B7 Front 9" : s.holes === "back" ? " \u00B7 Back 9" :
+   s.holes === "pick" && s.picked && s.picked.length ? ` \u00B7 Holes ${s.picked.join(", ")}` : "");
 
 // Skins from the scorecards: for each finished hole, who won it (or null when tied) and how
 // many skins it was worth (1 plus any carried over).  Players without a score on a hole

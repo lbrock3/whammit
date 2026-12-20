@@ -132,6 +132,8 @@ The host can allow mulligans in the lobby: **No mulligans** (the default), **1 p
 
 The host can also allow **tap-ins** in the lobby: **Off** (the default), **Inside 1 ft**, **Inside 2 ft** or **Inside 3 ft**. When a shot stops closer to the hole than that, the ball is knocked in for one more stroke, so nobody has to putt the short ones. Tournament rounds never use tap-ins.
 
+The host also picks which **Holes** to play: **All holes**, **Front 9**, **Back 9**, or **Pick holes...**, which shows a box for each hole of the course (all ticked to start; untick the ones to skip). Picked holes are played in course order, and the scorecard shows their real hole numbers. Tournament rounds always play every hole.
+
 ### Tournaments and official rounds
 
 A tournament lets everyone play the same course under the same conditions without being online at the same time. It's like an offline tournament where each player turns in a card.

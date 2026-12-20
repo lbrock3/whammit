@@ -2,7 +2,7 @@
 // shot so all players see exactly the same ball flight.
 
 import { Course, TERRAIN_NAMES } from "../shared/course.js";
-import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, TAP_INS, cleanSettings, DEFAULT_SETTINGS, mulligansLeft } from "../shared/settings.js";
+import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, TAP_INS, holeOrder, cleanSettings, DEFAULT_SETTINGS, mulligansLeft } from "../shared/settings.js";
 import { simulateShot, shotToWire, MPH, CLUBS, DEVASTATOR, DRIVER, isPutter } from "../shared/physics.js";
 
 export const MAX_STROKES = 10;
@@ -95,7 +95,9 @@ export class Game {
     // the decompressed grids are kept; the course file's compressed copies aren't needed again
     for (const h of this.course.holeSpecs) if (h.height_u16_z) { h.height_u16_z = h.terrain_u8_z = "loaded"; }
     this.courseFile = courseFile;
-    this.holeIdx = 0;
+    this.order = holeOrder(this.settings, this.course.length);   // the course holes this round plays
+    this.pos = 0;
+    this.holeIdx = this.order[0];
     for (const p of this.players) { p.scores = []; p.devastator = p.devastatorNext = false; p.mulligans = 0; }
     this.honors = this.players.map(p => p.id);
     this.beginHole();
@@ -158,12 +160,13 @@ export class Game {
     this.honors = this.players.slice()
       .sort((a, b) => (a.scores.at(-1) - b.scores.at(-1)) || (prev.get(a.id) - prev.get(b.id)))
       .map(p => p.id);
-    this.phase = this.holeIdx >= this.course.length - 1 ? "round_done" : "hole_done";
+    this.phase = this.pos >= this.order.length - 1 ? "round_done" : "hole_done";
   }
 
   nextHole() {
     if (this.phase !== "hole_done") return false;
-    this.holeIdx++;
+    this.pos++;
+    this.holeIdx = this.order[this.pos];
     this.beginHole();
     return true;
   }
@@ -250,7 +253,9 @@ export class Game {
         strokes: p.strokes, ball: p.ball, holed: p.holed, lie: p.lie, connected: p.connected, pickedUp: p.pickedUp,
         difficulty: p.difficulty, devastator: p.devastator, devastatorNext: p.devastatorNext,
         mulligans: p.mulligans || 0, mullHole: p.mullHole || 0 })),
-      pars: this.course ? this.course.pars() : [],
+      // scores line up with holes: the course hole indexes played, in order
+      holes: this.course ? this.order : [],
+      pars: this.course ? this.order.map(i => this.course.holeSpecs[i].par) : [],
       courseName: this.course ? this.course.name : "",
       courseFile: this.courseFile,
     };

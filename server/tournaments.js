@@ -61,7 +61,7 @@ export class Tournaments {
       code,
       name: String(name || "").replace(/\s+/g, " ").trim().slice(0, 40) || "Tournament",
       courseFile: course.file, courseName: course.name, pars: course.pars,
-      settings: { ...cleanSettings(settings), mulligans: "off", scoring: "stroke", tapins: "off" },   // official rounds: no mulligans or tap-ins, stroke play
+      settings: { ...cleanSettings(settings), mulligans: "off", scoring: "stroke", tapins: "off", holes: "all", picked: [] },   // official rounds: no mulligans or tap-ins, stroke play
       difficulty: ["wuss", "normal", "bigdawwg"].includes(difficulty) ? difficulty : "any",   // "any" = each player picks
       seed: crypto.randomInt(2 ** 31),                              // same pins and wind for everyone
       hostKey: crypto.randomUUID(),
