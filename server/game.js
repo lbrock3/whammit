@@ -3,7 +3,7 @@
 
 import { useTees, Course, TERRAIN_NAMES } from "../shared/course.js";
 import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, TAP_INS, holeOrder, cleanSettings, DEFAULT_SETTINGS, mulligansLeft } from "../shared/settings.js";
-import { simulateShot, shotToWire, MPH, CLUBS, DEVASTATOR, DRIVER, isPutter } from "../shared/physics.js";
+import { simulateShot, shotToWire, MPH, CLUBS, DEVASTATOR, DRIVER, isPutter, devBoost } from "../shared/physics.js";
 
 export const MAX_STROKES = 10;
 
@@ -124,8 +124,8 @@ export class Game {
       p.pickedUp = false;
       p.lie = h.terrainAt(...h.tee);
       p.mullHole = 0;
-      p.devastator = p.devastatorNext;   // earned with a birdie on the previous hole
-      p.devastatorNext = false;
+      p.devastator = p.devastatorNext;   // earned on the previous hole: 1 for a birdie, 2 (Double) for an eagle or better
+      p.devastatorNext = 0;
     }
     this.phase = "playing";
     this.advanceTurn();
@@ -154,7 +154,8 @@ export class Game {
     this.turn = null;
     for (const p of this.players) {
       p.scores.push(p.strokes);
-      p.devastatorNext = !p.pickedUp && p.strokes < this.hole.par;   // birdie or better
+      // birdie: the Devastator; eagle or better: the Double Devastator (+15% power)
+      p.devastatorNext = p.pickedUp || p.strokes >= this.hole.par ? 0 : p.strokes <= this.hole.par - 2 ? 2 : 1;
     }
     const prev = new Map(this.honors.map((id, i) => [id, i]));
     this.honors = this.players.slice()
@@ -195,7 +196,7 @@ export class Game {
     this.lastShot = { pid, ball: p.ball.slice(), lie: p.lie, strokes: p.strokes };
     shape = isPutter(club) ? 0 : [-1, 0, 1, 2].includes(Math.round(Number(shape))) ? Math.round(Number(shape)) : 0;   // 2 = chip
     if (shape === 2 && club < 4) shape = 0;          // chips are for irons and wedges
-    const res = simulateShot(h, p.ball.slice(), yaw, club, power, accuracy, this.wind,
+    const res = simulateShot(h, p.ball.slice(), yaw, club, power * devBoost(club, p.devastator), accuracy, this.wind,
                              Math.floor(this.rand() * 2 ** 30), shape);
     p.strokes += 1 + res.penalty;
     p.ball = res.end.slice();

@@ -33,8 +33,8 @@ function offLine(hole, start, p) {
   return best;
 }
 
-function score(hole, start, yaw, club, power, wind, seed) {
-  const r = simulateShot(hole, start, yaw, club, power, 0, wind, seed, 0);
+function score(hole, start, yaw, club, power, wind, seed, boost = 1) {
+  const r = simulateShot(hole, start, yaw, club, power * boost, 0, wind, seed, 0);
   if (r.penalty || r.outcome === "water" || r.outcome === "woods") return { s: -1000, r };
   if (r.outcome === "holed") return { s: 1000, r };
   const e = r.end, t = hole.terrainAt(e[0], e[1]);
@@ -46,13 +46,14 @@ function score(hole, start, yaw, club, power, wind, seed) {
   return { s, r };
 }
 
-export function planDrive(hole, start, club, wind = [0, 0], baseYaw = null) {
+// boost: extra power the club gets (the Double Devastator); the plan's power is the swing's
+export function planDrive(hole, start, club, wind = [0, 0], baseYaw = null, boost = 1) {
   const [bx, by] = start, [px, py] = hole.pin;
   if (baseYaw === null) baseYaw = Math.atan2(px - bx, py - by);
   const D = Math.PI / 180, cands = [];
   for (let dy = -30; dy <= 30; dy += 2.5)
     for (const pw of [1, 0.92, 0.84]) {
-      const yaw = baseYaw + dy * D, { s, r } = score(hole, start, yaw, club, pw, wind, 0);
+      const yaw = baseYaw + dy * D, { s, r } = score(hole, start, yaw, club, pw, wind, 0, boost);
       cands.push({ yaw, pw, s: s + (pw === 1 ? 4 : 0) - Math.abs(dy) * 0.05, end: r.end });
     }
   cands.sort((a, b) => b.s - a.s);
@@ -62,7 +63,7 @@ export function planDrive(hole, start, club, wind = [0, 0], baseYaw = null) {
     if (c.s <= -1000) break;
     let tot = 0;
     const tries = [[0, 1], [-1.5, 2], [1.5, 3], [-3, 4], [3, 5]];
-    for (const [dy, seed] of tries) tot += score(hole, start, c.yaw + dy * D, club, c.pw, wind, seed).s;
+    for (const [dy, seed] of tries) tot += score(hole, start, c.yaw + dy * D, club, c.pw, wind, seed, boost).s;
     const robust = (c.s + tot) / (tries.length + 1);
     if (!best || robust > best.robust) best = { ...c, robust };
   }

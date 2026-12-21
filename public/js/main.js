@@ -1,6 +1,6 @@
 // Just Tap It In browser client.
 import { Course, useTees, GREEN, FRINGE, SAND, TERRAIN_NAMES, BASE_COLORS } from "/shared/course.js";
-import { CLUBS, PUTTER, DEVASTATOR, SURFACE, suggestClub, suggestPutter, isPutter, putterReach, simulateShot } from "/shared/physics.js";
+import { CLUBS, PUTTER, DEVASTATOR, DOUBLE_BOOST, devBoost, SURFACE, suggestClub, suggestPutter, isPutter, putterReach, simulateShot } from "/shared/physics.js";
 import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, MULLIGAN_RULES, SCORING, TAP_INS, HOLE_SETS, cleanSettings, describeSettings, mulligansLeft, skinsResult } from "/shared/settings.js";
 import { findPuttLine } from "/shared/puttline.js";
 import { planDrive } from "/shared/drive_plan.js";
@@ -485,10 +485,15 @@ async function applyState(st) {
     const h = S.hole;
     S.banner = [`Hole ${h.number}  -  ${h.name}  -  Par ${h.par}, ${h.yardage} yds`, 3.0, false];
     if (st.hole === 0 && st.tournament) S.notice = [`Official round: ${st.tournament.name}. Your card goes on the leaderboard as you play.`, 5];
-    const dev = st.players.filter(p => p.devastator).map(p => p.name);
-    if (dev.length) {
-      S.devBanner = [`${dev.join(" & ")} earned the DEVASTATOR for this hole!`, 4.0];
+    const dbl = st.players.filter(p => p.devastator === 2).map(p => p.name);
+    const dev = st.players.filter(p => p.devastator && p.devastator !== 2).map(p => p.name);
+    const msgs = [];
+    if (dbl.length) msgs.push(`${dbl.join(" & ")} earned the DOUBLE DEVASTATOR (+${Math.round((DOUBLE_BOOST - 1) * 100)}% power)`);
+    if (dev.length) msgs.push(`${dev.join(" & ")} earned the DEVASTATOR`);
+    if (msgs.length) {
+      S.devBanner = [`${msgs.join("  \u00B7  ")} for this hole!`, 4.5];
       play("fanfare");
+      if (dbl.length) setTimeout(() => play("fanfare"), 450);
     }
     // build the next hole in the background so it's ready
     const nextH = (st.holes || [])[(st.holes || []).indexOf(st.hole) + 1];
@@ -538,7 +543,7 @@ function setupTurn(p) {
   S.drivePlan = null;
   if (!putting && drive) {
     try {
-      const plan = planDrive(S.hole, p.ball, S.club, S.state.wind, S.aimYaw);
+      const plan = planDrive(S.hole, p.ball, S.club, S.state.wind, S.aimYaw, devBoost(S.club, p.devastator || 0));
       if (plan) {
         S.aimYaw = plan.yaw;
         S.aimDist = Math.min(plan.dist, clubMax());
@@ -954,9 +959,13 @@ function update(dt) {
 const SHAPES = [[-1, "Draw"], [0, "Straight"], [1, "Fade"], [2, "Chip"]];
 const CHIP_REACH = (club) => Math.max(8, Math.min(25, 10 + (13 - club) * 1.3));   // full-chip carry, yd
 // the farthest the selected club can go: the aiming pole is never placed beyond it
+// the current player's Devastator level: 0, 1, or 2 for the Double Devastator
+const devLevel = () => (S.state && S.state.turn !== null && S.state.players[S.state.turn] ? S.state.players[S.state.turn].devastator || 0 : 0);
+// a club's full carry, with the Double Devastator's extra power
+const carryOf = (club) => Math.round(CLUBS[club][1] * devBoost(club, devLevel()));
 function clubMax(club = S.club, shape = S.shape) {
   if (isPutter(club)) return putterReach(club, S.hole);
-  return shape === 2 && club >= 4 ? CHIP_REACH(club) : CLUBS[club][1];
+  return shape === 2 && club >= 4 ? CHIP_REACH(club) : carryOf(club);
 }
 function clampAim() { if (S.aimDist != null) S.aimDist = Math.min(S.aimDist, clubMax()); }
 function setShape(v) { if (myTurn() && S.swing.state === "idle") { S.shape = v === 2 && S.club < 4 ? 0 : v; clampAim(); sendAim(); play("tick"); } }
@@ -1112,7 +1121,7 @@ function drawHoleCard() {
   }
   if (cur && cur.devastator) {
     ctx.fillStyle = "rgba(200,30,20,0.9)"; ctx.fillRect(x, yy, w, 15);
-    text("★ DEVASTATOR UNLOCKED THIS HOLE", x + w / 2, yy + 3.5, WHITE, FONT(7.5), "center");
+    text(cur.devastator === 2 ? "★★ DOUBLE DEVASTATOR UNLOCKED (+15% POWER)" : "★ DEVASTATOR UNLOCKED THIS HOLE", x + w / 2, yy + 3.5, WHITE, FONT(7.5), "center");
     yy += 15;
   }
   hud(x, y, w, yy - y);
@@ -1160,8 +1169,8 @@ function drawMap() {
     const club = mine ? S.club : (S.remoteClub ?? S.club);
     const picked = mine ? S.aimDist : S.remoteAimDist;
     const d2 = Math.hypot(S.hole.pin[0] - bx, S.hole.pin[1] - by);
-    const base = picked ?? (isPutter(club) ? d2 : Math.min(d2, CLUBS[club][1]));
-    const reach = Math.min(base, mine ? clubMax(club) : isPutter(club) ? putterReach(club, S.hole) : CLUBS[club][1]);
+    const base = picked ?? (isPutter(club) ? d2 : Math.min(d2, carryOf(club)));
+    const reach = Math.min(base, mine ? clubMax(club) : isPutter(club) ? putterReach(club, S.hole) : carryOf(club));
     const yaw = mine ? S.aimYaw : (S.remoteAim ?? S.aimYaw);
     const [mx, my] = P(bx + Math.sin(yaw) * reach, by + Math.cos(yaw) * reach);
     ctx.strokeStyle = GOLD; ctx.lineWidth = 1; ctx.setLineDash([3, 2]);
@@ -1371,13 +1380,13 @@ function drawGauge() {
   if (sw.state === "back" || sw.state === "down") tick(sw.pos, WHITE, 2, 13, 13);
   // centre: club, ball, numbers
   const dev = club === DEVASTATOR;
-  text(dev ? "DEVASTATOR" : isPutter(club) ? "PUTTER" : CLUBS[club][0].toUpperCase(), cx, cy - 25, dev ? "#ff6a4a" : WHITE, NUMF(dev ? 9 : 11), "center");
+  text(dev ? (devLevel() === 2 ? "DBL DEVASTATOR" : "DEVASTATOR") : isPutter(club) ? "PUTTER" : CLUBS[club][0].toUpperCase(), cx, cy - 25, dev ? "#ff6a4a" : WHITE, NUMF(dev ? (devLevel() === 2 ? 7.2 : 9) : 11), "center");
   ctx.fillStyle = WHITE; ctx.beginPath(); ctx.arc(cx - 9, cy + 6, 11, 0, 7); ctx.fill();
   ctx.fillStyle = "#d5dbe3";
   for (const [dx, dy] of [[-4, -3], [1, -5], [4, 1], [-2, 3], [3, 6]]) { ctx.beginPath(); ctx.arc(cx - 9 + dx, cy + 6 + dy, 1.2, 0, 7); ctx.fill(); }
   const shown = sw.state === "back" ? sw.pos : sw.power;
   text(shown !== null ? `${Math.round(shown)}%` : "", cx + 19, cy - 1, shown > 100 ? "#ff8a7a" : GOLD, NUMF(11), "center");
-  text(isPutter(club) ? `${CLUBS[club][0].split(" ")[0]} \u00B7 ${Math.round(putterReach(club, S.hole) * 3)} ft` : `${CLUBS[club][1]} yds`, cx + 19, cy + 12, SUB, FONT(6.5, false), "center");
+  text(isPutter(club) ? `${CLUBS[club][0].split(" ")[0]} \u00B7 ${Math.round(putterReach(club, S.hole) * 3)} ft` : `${carryOf(club)} yds`, cx + 19, cy + 12, SUB, FONT(6.5, false), "center");
   if (sw.acc !== null) {
     const win = (DIFF[st.players[st.turn].difficulty] || DIFF.normal).window;
     const word = Math.abs(sw.acc) <= win ? "PERFECT" : sw.acc > 0 ? "HOOK" : "SLICE";
@@ -1619,7 +1628,7 @@ function drawAimMarker() {
   const club = mine ? S.club : (S.remoteClub ?? S.club);
   const d = Math.hypot(S.hole.pin[0] - bx, S.hole.pin[1] - by);
   const poleDist = mine ? S.aimDist : S.remoteAimDist;   // the spot picked on the map or green, if any
-  const full = mine && S.shape === 2 ? CHIP_REACH(club) : CLUBS[club][1];   // a chip's full carry is short
+  const full = mine && S.shape === 2 ? CHIP_REACH(club) : carryOf(club);   // a chip's full carry is short
   const reach = !isPutter(club) ? Math.max(3, poleDist ?? Math.min(d, full)) : Math.max(0.5, poleDist ?? d);
   let tx = bx + Math.sin(yaw) * reach, ty = by + Math.cos(yaw) * reach;
   tx = Math.min(Math.max(tx, 0), S.hole.W - 1); ty = Math.min(Math.max(ty, 0), S.hole.L - 1);

@@ -40,7 +40,8 @@ const CD0 = 0.151, CD1 = 0.1448, CDV = 0.2847, CLA = 0.4805, CLB = 0.1869, TAU =
 
 // name, carry (yd), launch (deg), spin at full swing (rpm), spin loft (deg, sets how much a face error tilts the spin axis)
 // Launch and spin follow TrackMan PGA Tour averages; carries are the game's own (a little shorter than the tour).
-// The Devastator is a bonus driver, unlocked for one hole by a birdie or better.
+// The Devastator is a bonus driver, unlocked for one hole by a birdie or better.  An eagle or
+// better unlocks the Double Devastator: the same club with DOUBLE_BOOST more power.
 export const CLUBS = [
   ["Devastator", 300, 10.5, 2300, 12],
   ["Driver", 250, 11.0, 2700, 14], ["3 Wood", 228, 10.0, 3650, 17], ["5 Wood", 212, 10.5, 4350, 20],
@@ -65,6 +66,9 @@ export function suggestPutter(dist, hole = null) {
   return PUTTER;
 }
 export const DEVASTATOR = 0, DRIVER = 1;
+export const DOUBLE_BOOST = 1.15;
+// the power multiplier for a club, given the player's Devastator level (0 none, 1, 2 = double)
+export const devBoost = (club, level) => (club === DEVASTATOR && level === 2 ? DOUBLE_BOOST : 1);
 
 // Lies: [spin multiplier, launch change (deg), random spread, ball-speed multiplier].
 // The HUD reads slot 3 as the distance multiplier.  Out of the rough, grass gets between
@@ -166,6 +170,12 @@ export function clubTable() {
       const f = 0.04 + (1.3 - 0.04) * k / 70;     // covers 120% swings
       const v = vFull * f;
       const { end } = fly(v, launch, rpm * f);
+      best = Math.max(best, Math.hypot(end[0], end[1]));
+      speeds.push(f); carries.push(best);
+    }
+    // beyond a 130% swing (only the Double Devastator gets there)
+    for (let f = 1.32; f <= 1.62; f += 0.02) {
+      const { end } = fly(vFull * f, launch, rpm * f);
       best = Math.max(best, Math.hypot(end[0], end[1]));
       speeds.push(f); carries.push(best);
     }
