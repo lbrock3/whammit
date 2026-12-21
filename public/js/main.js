@@ -606,24 +606,27 @@ function finishAnim() {
   const m = S.anim.m, r = m.result;
   S.anim = null;
   const name = S.state.players[m.pid].name;
-  let text;
+  let text, lead = "";
   if (r.outcome === "holed") { play("cup"); text = `${name}: in the hole!  ${m.scoreMsg || ""}`; }
   else if (r.outcome === "water") { play("splash"); text = `${name}: in the water - 1 stroke penalty`; }
   else if (r.outcome === "woods") { play("tree"); text = `${name}: lost in the woods - drop, 1 stroke penalty`; }
   else {
     // like Links' post-shot panel: in the air, then total
     const d = (y) => (y >= 20 ? `${Math.round(y)} yds` : `${Math.round(y * 3)} ft`);
-    text = isPutter(m.club) ? `${m.lieName}  -  ${d(r.total)}`
-      : `${m.lieName}  -  ${d(r.carry)} in the air, ${d(r.total)} total`;
-    if (r.hitTree) { text = "Hit a tree!  " + text; play("tree"); }
-    if (r.bounceOut) { text = "Way too hard - it bounced out of the cup!  " + text; play("rattle"); }
-    text += m.toPin >= 20 ? `  -  ${Math.round(m.toPin)} yds to pin` : `  -  ${Math.round(m.toPin * 3)} ft to pin`;
-    if (m.scoreMsg) text += "  -  " + m.scoreMsg;
+    lead = LIE_PHRASE[r.lie] || m.lieName || "";
+    text = isPutter(m.club) ? `${d(r.total)}` : `${d(r.carry)} in the air, ${d(r.total)} total`;
+    if (r.hitTree) { lead = "Hit a tree! " + lead; play("tree"); }
+    if (r.bounceOut) { lead = "Bounced out of the cup! " + lead; play("rattle"); }
+    text += m.toPin >= 20 ? `  \u00B7  ${Math.round(m.toPin)} yds to pin` : `  \u00B7  ${Math.round(m.toPin * 3)} ft to pin`;
+    if (m.scoreMsg) text += "  \u00B7  " + m.scoreMsg;
     if (m.tapIn) play("cup");
   }
-  S.banner = [text, 2.4, true];
+  S.banner = [text, 2.4, true, lead];
   S.lastShotPid = m.pid;
 }
+
+// where the ball finished, for the message after a shot
+const LIE_PHRASE = ["In the rough", "In the fairway", "On the green", "In a bunker", "In the water", "On the tee", "On the fringe", "In the pine straw"];
 
 // After your own shot, if you have a mulligan, hold the view where the ball stopped and
 // ask before moving on to the next shot.
@@ -636,7 +639,7 @@ function maybeAskMulligan() {
   const st = ps ? ps.st : S.state;
   if (!st || st.phase === "lobby" || st.mulliganFor !== pid) return;   // a tap-in that ended the hole can still be replayed
   const q = st.players[pid];
-  S.mullAsk = { pid, text: S.lastBanner, left: mulligansLeft(st.settings, q.mullHole, q.mulligans), sent: false };
+  S.mullAsk = { pid, text: S.lastBanner, lead: S.lastLead || "", left: mulligansLeft(st.settings, q.mullHole, q.mulligans), sent: false };
 }
 function mullAskTake() {
   const a = S.mullAsk;
@@ -685,7 +688,7 @@ function drawEarlyMull() {
 function mullAskKeep() { if (S.mullAsk && !S.mullAsk.sent) S.mullAsk = null; }
 function drawMullAsk() {
   const a = S.mullAsk;
-  drawBanner(a.text, 150);
+  drawBanner(a.text, 150, undefined, a.lead);
   const w = 250, x = SW / 2 - w / 2, y = 186;
   rrect(x, y, w, 50, 4, "rgba(9,18,30,0.92)");
   text("Take a mulligan and hit it again?", SW / 2, y + 6, WHITE, FONT(10), "center");
@@ -920,7 +923,7 @@ function update(dt) {
     S.anim.i += dt * 50 * (!isPutter(S.anim.m.club) ? 1 : 0.8);
     if (S.anim.i >= S.anim.path.length - 1) finishAnim();
   }
-  if (S.banner) { S.lastBanner = S.banner[0]; S.banner[1] -= dt; if (S.banner[1] <= 0) { S.banner = null; maybeAskMulligan(); } }
+  if (S.banner) { S.lastBanner = S.banner[0]; S.lastLead = S.banner[3] || ""; S.banner[1] -= dt; if (S.banner[1] <= 0) { S.banner = null; maybeAskMulligan(); } }
   if (S.mullAsk && !S.mullAsk.sent && S.pending.some(x => x.t === "shot")) S.mullAsk = null;
   if (S.devBanner && !S.banner) { S.devBanner[1] -= dt; if (S.devBanner[1] <= 0) S.devBanner = null; }
   if (S.mapTimer > 0) { S.mapTimer -= dt; if (S.mapTimer <= 0) S.showMap = false; }
@@ -1026,7 +1029,7 @@ function draw() {
   drawChatAndVoice();
   drawBottomButtons();
   if (S.mullAsk) drawMullAsk();
-  else if (S.banner) drawBanner(S.banner[0], 150);
+  else if (S.banner) drawBanner(S.banner[0], 150, undefined, S.banner[3] || "");
   else if (S.devBanner) drawBanner(S.devBanner[0], 150, "rgba(150,20,10,0.9)");
   drawEarlyMull();
   if (st && !busy() && (S.showCard || st.phase === "hole_done" || st.phase === "round_done")) drawScorecard();
@@ -1038,11 +1041,19 @@ function draw() {
   if (!st) { rrect(SW / 2 - 90, SH / 2 - 14, 180, 28, 4, PANEL); text("Loading the course...", SW / 2, SH / 2 - 6, WHITE, FONT(11), "center"); }
 }
 
-function drawBanner(s, y, bg = "rgba(9,18,30,0.9)") {
-  const w = Math.min(SW - 20, textW(s, FONT(13)) + 28);
-  rrect(SW / 2 - w / 2, y - 7, w, 28, 3, bg);
-  ctx.fillStyle = GOLD; ctx.fillRect(SW / 2 - w / 2, y + 19, w, 2);
-  text(s, SW / 2, y, WHITE, FONT(13), "center");
+// lead: an optional first part drawn in gold (after a shot: where the ball ended up)
+function drawBanner(s, y, bg = "rgba(9,18,30,0.9)", lead = "") {
+  let f = 13;
+  const sep = lead ? "  \u00B7  " : "";
+  const width = () => textW(lead, FONT(f)) + textW(sep + s, FONT(f));
+  while (f > 9 && width() + 28 > SW - 20) f -= 0.5;        // long messages shrink to fit the screen
+  const w = Math.min(SW - 20, width() + 28), x0 = SW / 2 - w / 2;
+  rrect(x0, y - 7, w, 28, 3, bg);
+  ctx.fillStyle = GOLD; ctx.fillRect(x0, y + 19, w, 2);
+  if (!lead) { text(s, SW / 2, y + (13 - f) / 2, WHITE, FONT(f), "center"); return; }
+  const lx = SW / 2 - width() / 2;
+  text(lead, lx, y + (13 - f) / 2, GOLD, FONT(f));
+  text(sep + s, lx + textW(lead, FONT(f)), y + (13 - f) / 2, WHITE, FONT(f));
 }
 
 // ---- top left: hole tag, current player, the field
