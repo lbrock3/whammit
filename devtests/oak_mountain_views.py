@@ -30,7 +30,7 @@ async def main():
         await pg.fill("#names", "Leon"); await pg.click("#btn-create"); await pg.wait_for_selector("#lobby-code:not(:empty)"); await pg.click("#btn-start")
         await pg.wait_for_function("window.__fairway.view && !window.__fairway.banner", timeout=30000)
         await pg.screenshot(path=SH + "tee1.png")
-        for name, args in [("01_tee", [0, "game", 0, 1]), ("14_tee", [13, "game", 0, 6]), ("11_tee", [10, "game", 0, 1]), ("08_tee", [7, "game", 0, 6]), ("09_tee", [8, "game", 0, 1]), ("18_tee", [17, "game", 0, 1]), ("12_putt", [11, "putt", 0, 0])]:
+        for name, args in [("01_tee", [0, "game", 0, 1]), ("05_tee", [4, "game", 0, 7]), ("14_tee", [13, "game", 0, 3]), ("06_tee", [5, "game", 0, 1]), ("09_tee", [8, "game", 0, 1]), ("18_tee", [17, "game", 0, 1]), ("12_putt", [11, "putt", 0, 0])]:
             ms = await pg.evaluate(SETUP, args); await pg.wait_for_timeout(400)
             await pg.screenshot(path=SH + name + ".png"); print(name, "render ms", ms)
         await pg.evaluate("localStorage.setItem('fw386-gfx', 'classic')")
