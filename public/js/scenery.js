@@ -1,0 +1,228 @@
+// Scenery beyond the playing area, such as a clubhouse: ground patches (lawn, parking, a pool
+// deck, a pool) in a clearing where the woods aren't drawn, and buildings drawn as solid
+// shaded walls and roofs into the renderer's picture and depth buffer, so trees, hills and the
+// flag sort correctly in front of and behind them.  The data is hole.spec.scenery (written by
+// tools/add_clubhouse_*.py), all in the hole's yards.  Nothing here affects play.
+import { RES } from "/shared/course.js";
+
+const SUN = (() => { const v = [-0.45, -0.55, 0.7]; const n = Math.hypot(...v); return v.map(x => x / n); })();
+const KIND = { lawn: 0, asphalt: 1, deck: 2, pool: 3, building: 4 };
+const GROUND = [[66, 122, 48], [70, 72, 76], [190, 178, 154], [72, 156, 196], [120, 112, 100]];
+const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+
+function inPoly(x, y, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+// per hole: the clearings' ground rasters (1 yd cells) and the buildings' faces
+export function prepareScenery(hole) {
+  const list = hole.spec && hole.spec.scenery;
+  if (!list || !list.length) return null;
+  const sites = list.map(sc => {
+    const [x0, y0, x1, y1] = sc.clear, w = Math.ceil(x1 - x0), h = Math.ceil(y1 - y0);
+    const kind = new Uint8Array(w * h);
+    for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+      const x = x0 + c + 0.5, y = y0 + r + 0.5;
+      let k = KIND.lawn;
+      for (const p of sc.patches || []) if (inPoly(x, y, p.poly)) k = KIND[p.kind] ?? k;
+      for (const b of sc.buildings || []) if (inPoly(x, y, b.poly)) k = KIND.building;
+      kind[r * w + c] = k;
+    }
+    return { sc, x0, y0, x1, y1, w, h, kind, faces: buildFaces(sc) };
+  });
+  return { sites, W: hole.W, L: hole.L };
+}
+
+// ground colour and height for a point outside the hole, or null when it isn't in a clearing.
+// h is the height the renderer would use there; the site's own level takes over with distance.
+export function sceneryGround(S, px, py, h) {
+  for (const s of S.sites) {
+    if (px < s.x0 || px >= s.x1 || py < s.y0 || py >= s.y1) continue;
+    const c = (px - s.x0) | 0, r = (py - s.y0) | 0, k = s.kind[r * s.w + c];
+    const out = Math.hypot(Math.max(0, -px, px - S.W), Math.max(0, -py, py - S.L));
+    const t = sstep(0, 18, out);
+    // soft edge to the woods round the clearing
+    const edge = Math.min(px - s.x0, s.x1 - px, py - s.y0, s.y1 - py);
+    if (edge < 4 && hash(Math.floor(px / 3), Math.floor(py / 3)) > edge / 4) return null;
+    let [R, G, B] = GROUND[k];
+    const n = 0.92 + 0.16 * hash(Math.floor(px * 2), Math.floor(py * 2));
+    if (k === KIND.lawn) { const m = 0.9 + 0.2 * hash(Math.floor(px / 4), Math.floor(py / 4)); R *= m * n; G *= m * n; B *= m * n; }
+    else if (k === KIND.asphalt) {
+      // parking bays and the odd parked car
+      const bay = ((px * 0.37 + py * 0.93) % 2.9 + 2.9) % 2.9 < 0.12;
+      if (bay) { R = G = B = 200; }
+      else if (hash(Math.floor(px / 2.6), Math.floor(py / 5.5)) > 0.62) {
+        const car = [[200, 200, 204], [40, 42, 48], [150, 30, 30], [90, 100, 120], [210, 210, 200]][Math.floor(hash(Math.floor(px / 2.6) + 3, Math.floor(py / 5.5)) * 5)];
+        [R, G, B] = car;
+      } else { R *= n; G *= n; B *= n; }
+    } else { R *= n; G *= n; B *= n; }
+    return { R, G, B, h: h + (s.sc.z - h) * t };
+  }
+  return null;
+}
+
+// a clearing covers this point (no woods, no filler trees there)
+export function inClearing(S, x, y) {
+  if (!S) return false;
+  for (const s of S.sites) if (x >= s.x0 - 2 && x < s.x1 + 2 && y >= s.y0 - 2 && y < s.y1 + 2) return true;
+  return false;
+}
+
+// ---- buildings as faces: [{ pts: [[x,y,z,u,v]...], n: [nx,ny,nz], color, kind }]
+function area(poly) { let a = 0; for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; }
+function triangulate(poly) {
+  // ear clipping (the outlines are simple polygons)
+  const pts = poly.slice(), idx = pts.map((_, i) => i), tris = [];
+  const ccw = area(pts) > 0;
+  const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  let guard = 0;
+  while (idx.length > 3 && guard++ < 5000) {
+    let cut = false;
+    for (let i = 0; i < idx.length; i++) {
+      const a = pts[idx[(i + idx.length - 1) % idx.length]], b = pts[idx[i]], c = pts[idx[(i + 1) % idx.length]];
+      const cv = cross(a, b, c);
+      if (ccw ? cv <= 0 : cv >= 0) continue;
+      let empty = true;
+      for (const j of idx) {
+        const p = pts[j];
+        if (p === a || p === b || p === c) continue;
+        const d1 = cross(a, b, p), d2 = cross(b, c, p), d3 = cross(c, a, p);
+        if (ccw ? (d1 > 0 && d2 > 0 && d3 > 0) : (d1 < 0 && d2 < 0 && d3 < 0)) { empty = false; break; }
+      }
+      if (!empty) continue;
+      tris.push([a, b, c]); idx.splice(i, 1); cut = true; break;
+    }
+    if (!cut) break;
+  }
+  if (idx.length === 3) tris.push(idx.map(i => pts[i]));
+  return tris;
+}
+function buildFaces(sc) {
+  const faces = [], z0 = sc.z - 0.6;
+  for (const b of sc.buildings || []) {
+    const poly = b.poly, ccw = area(poly) > 0, top = z0 + 0.6 + b.eave, wallTop = top + (b.roof === "flat" ? (b.parapet || 0) : 0);
+    // walls, with the distance along the wall (u) and the height (v) for the windows
+    let u = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length], len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (len < 0.2) continue;
+      const ex = (q[0] - p[0]) / len, ey = (q[1] - p[1]) / len, n = ccw ? [ey, -ex, 0] : [-ey, ex, 0];
+      faces.push({ kind: "wall", color: b.wall, n, storeys: b.storeys || 1, eave: b.eave, texture: b.texture,
+        pts: [[p[0], p[1], z0, u, 0], [q[0], q[1], z0, u + len, 0], [q[0], q[1], wallTop, u + len, wallTop - z0], [p[0], p[1], wallTop, u, wallTop - z0]] });
+      u += len;
+    }
+    let roofTop = top;
+    if (b.roof === "hip" || b.roof === "mansard") {
+      // hipped: each eave slopes up to a small copy of the outline at the ridge; mansard: a
+      // band of sloped roof round the edge up to a flat roof (b.inset in from the walls)
+      const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length, cy = poly.reduce((a, p) => a + p[1], 0) / poly.length;
+      const rad = poly.reduce((a, p) => a + Math.hypot(p[0] - cx, p[1] - cy), 0) / poly.length;
+      const s = b.roof === "hip" ? 0.38 : Math.max(0.4, 1 - (b.inset || 5) / rad);
+      const inner = poly.map(p => [cx + (p[0] - cx) * s, cy + (p[1] - cy) * s]), rz = top + b.ridge;
+      roofTop = rz;
+      for (let i = 0; i < poly.length; i++) {
+        const j = (i + 1) % poly.length, a = poly[i], c = poly[j], d = inner[j], e = inner[i];
+        // the slope's normal from two of its edges
+        const v1 = [c[0] - a[0], c[1] - a[1], 0], v2 = [e[0] - a[0], e[1] - a[1], rz - top];
+        let n = [v1[1] * v2[2] - v1[2] * v2[1], v1[2] * v2[0] - v1[0] * v2[2], v1[0] * v2[1] - v1[1] * v2[0]];
+        if (n[2] < 0) n = n.map(x => -x);
+        const l = Math.hypot(...n); n = n.map(x => x / l);
+        faces.push({ kind: "roof", color: b.roofColor, n, pts: [[a[0], a[1], top], [c[0], c[1], top], [d[0], d[1], rz], [e[0], e[1], rz]] });
+      }
+      for (const t of triangulate(inner)) faces.push({ kind: "roof", color: b.flatColor || b.roofColor, n: [0, 0, 1], pts: t.map(p => [p[0], p[1], rz]) });
+    } else {
+      for (const t of triangulate(poly)) faces.push({ kind: "roof", color: b.roofColor, n: [0, 0, 1], pts: t.map(p => [p[0], p[1], top]) });
+    }
+    // rooftop units: small grey boxes
+    for (const [ux, uy, w, d, hh] of b.units || []) {
+      if (!inPoly(ux, uy, poly)) continue;
+      const bx = [[ux - w / 2, uy - d / 2], [ux + w / 2, uy - d / 2], [ux + w / 2, uy + d / 2], [ux - w / 2, uy + d / 2]];
+      const c = [176, 178, 180], top = roofTop;
+      for (let i = 0; i < 4; i++) {
+        const p = bx[i], q = bx[(i + 1) % 4], ex = q[0] - p[0], ey = q[1] - p[1], l = Math.hypot(ex, ey);
+        faces.push({ kind: "box", color: c, n: [ey / l, -ex / l, 0], pts: [[p[0], p[1], top], [q[0], q[1], top], [q[0], q[1], top + hh], [p[0], p[1], top + hh]] });
+      }
+      faces.push({ kind: "box", color: c, n: [0, 0, 1], pts: bx.map(p => [p[0], p[1], top + hh]) });
+    }
+  }
+  return faces;
+}
+
+// draws the buildings into r.rgba / r.zbuf (same camera model as the terrain);
+// fog(depth) gives the haze mix, haze its colour; plain: no fine texture (the classic look)
+export function drawScenery(r, S, cam, fog, haze, plain = false) {
+  if (!S) return;
+  const { W, H, rgba, zbuf } = r;
+  const NEAR = 0.6;
+  for (const site of S.sites) for (const f of site.faces) {
+    // facing away from the camera: skip (a mid point of the face against its normal)
+    const m = f.pts.reduce((a, p) => [a[0] + p[0] / f.pts.length, a[1] + p[1] / f.pts.length, a[2] + p[2] / f.pts.length], [0, 0, 0]);
+    if ((cam.x - m[0]) * f.n[0] + (cam.y - m[1]) * f.n[1] + (cam.z - m[2]) * f.n[2] <= 0) continue;
+    // to camera space: depth, side, up (+ the face's own u, v)
+    let poly = f.pts.map(p => {
+      const dx = p[0] - cam.x, dy = p[1] - cam.y;
+      return [dx * cam.fx + dy * cam.fy, dx * cam.rx + dy * cam.ry, p[2] - cam.z, p[3] || 0, p[4] || 0];
+    });
+    if (poly.every(p => p[0] > 1100)) continue;
+    // clip against the near plane
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      if (a[0] >= NEAR) out.push(a);
+      if ((a[0] >= NEAR) !== (b[0] >= NEAR)) { const t = (NEAR - a[0]) / (b[0] - a[0]); out.push(a.map((v, k) => v + (b[k] - v) * t)); }
+    }
+    if (out.length < 3) continue;
+    // to the screen, keeping 1/depth and u/depth, v/depth for perspective-correct windows
+    const sp = out.map(p => [W / 2 - 0.5 + p[1] / p[0] * cam.f, cam.horizon - p[2] / p[0] * cam.f, 1 / p[0], p[3] / p[0], p[4] / p[0]]);
+    // light: sun on the face, sky light on the rest
+    const lam = Math.max(0, f.n[0] * SUN[0] + f.n[1] * SUN[1] + f.n[2] * SUN[2]);
+    const L = (f.kind === "roof" ? 0.55 : 0.5) + 0.62 * lam;
+    for (let k = 1; k + 1 < sp.length; k++) tri(sp[0], sp[k], sp[k + 1], f, L);
+  }
+  function tri(a, b, c, f, L) {
+    const minX = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0]))), maxX = Math.min(W - 1, Math.ceil(Math.max(a[0], b[0], c[0])));
+    const minY = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1]))), maxY = Math.min(H - 1, Math.ceil(Math.max(a[1], b[1], c[1])));
+    const den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+    if (Math.abs(den) < 1e-9 || minX > maxX || minY > maxY) return;
+    const [R0, G0, B0] = f.color;
+    for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
+      const px = x + 0.5 - 0.5, py = y + 0.5;
+      const w0 = ((b[1] - c[1]) * (px - c[0]) + (c[0] - b[0]) * (py - c[1])) / den;
+      const w1 = ((c[1] - a[1]) * (px - c[0]) + (a[0] - c[0]) * (py - c[1])) / den;
+      const w2 = 1 - w0 - w1;
+      if (w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) continue;
+      const iz = w0 * a[2] + w1 * b[2] + w2 * c[2], depth = 1 / iz, p = y * W + x;
+      if (zbuf[p] <= depth) continue;
+      let R = R0, G = G0, B = B0, l = L;
+      if (f.kind === "wall") {
+        const u = (w0 * a[3] + w1 * b[3] + w2 * c[3]) * depth, v = (w0 * a[4] + w1 * b[4] + w2 * c[4]) * depth;
+        const sh = f.eave / f.storeys, s = v / sh, fs = s - Math.floor(s), wu = ((u % 3.2) + 3.2) % 3.2;
+        if (v > f.eave + 0.05) { R = G = B = 236; }                                         // white parapet cap
+        else if (v < 0.35) { R *= 0.72; G *= 0.72; B *= 0.72; }                              // foundation
+        else if (s < f.storeys && fs > 0.28 && fs < 0.78 && wu > 0.7 && wu < 2.5) {
+          // windows: dark glass catching a little sky, white frames
+          if (fs < 0.31 || fs > 0.75 || wu < 0.8 || wu > 2.4) { R = G = B = 232; }
+          else { const k = 0.5 + 0.5 * (1 - fs); R = 52 + 40 * k; G = 64 + 48 * k; B = 78 + 60 * k; l = 1; }
+        } else if (!plain && f.texture === "siding") {
+          if (((v * 4) % 1 + 1) % 1 < 0.12) { R *= 0.9; G *= 0.9; B *= 0.9; }                 // lap siding lines
+          if (fs > 0.96 || fs < 0.03) { R = G = B = 245; }                                    // white trim between floors
+        } else if (!plain) {
+          const br = hash(Math.floor(u * 3), Math.floor(v * 6)) * 0.12 + 0.94;            // brick texture
+          R *= br; G *= br; B *= br;
+        }
+      } else if (f.kind === "roof" && !plain) {
+        const n = 0.93 + 0.1 * hash(Math.floor(x / 2), Math.floor(y / 2)); R *= n; G *= n; B *= n;
+      }
+      const fg = fog(depth);
+      const q = p * 4;
+      rgba[q] = (R * l) * (1 - fg) + haze[0] * fg; rgba[q + 1] = (G * l) * (1 - fg) + haze[1] * fg; rgba[q + 2] = (B * l) * (1 - fg) + haze[2] * fg;
+      zbuf[p] = depth;
+    }
+  }
+}

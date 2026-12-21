@@ -6,6 +6,7 @@
 
 import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, PINE, OAK, DOGWOOD, AZALEA, makeRng, greenRelief } from "/shared/course.js";
 import { Renderer } from "./render.js";
+import { prepareScenery, sceneryGround, inClearing, drawScenery } from "./scenery.js";
 
 // ---- noise
 function hash(ix, iy) {
@@ -193,6 +194,7 @@ export class RendererPlus {
       light[i] = t === WATER ? 1 - 0.35 * occ[i] : 0.42 * (1 - 0.25 * occ[i]) + 0.95 * lam * sh;
     }
     this.alb = alb; this.light = light; this.hole = hole;
+    this.scen = prepareScenery(hole);     // a clubhouse and its grounds, where the course has one
     // real trees in a band just outside the hole, so nearby woods aren't a flat wall
     const rng = makeRng(977 * (hole.number || 1) + 13), extra = [];
     // the band matches the hole's own woods: mostly pines in Georgia, mostly hardwoods in Indiana
@@ -203,6 +205,7 @@ export class RendererPlus {
       const x = rng.uniform(-BAND, hole.W + BAND), y = rng.uniform(-BAND, hole.L + BAND);
       const r1 = rng.random(), r2 = rng.random(), r3 = rng.random();
       if (x >= -1 && x <= hole.W + 1 && y >= -1 && y <= hole.L + 1) continue;
+      if (inClearing(this.scen, x, y)) continue;
       extra.push(r3 >= Math.max(0.15, oakShare) ? [x, y, 16 + 11 * r1, 2.6 + r2, PINE] : [x, y, 10 + 6 * r1, 4.5 + 2 * r2, OAK]);
     }
     this.trees = hole.trees.concat(extra);
@@ -229,7 +232,7 @@ export class RendererPlus {
         const k = r0 * cols + c0;
         const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
         let h = hm[k] * w00 + hm[k + 1] * w10 + hm[k + cols] * w01 + hm[k + cols + 1] * w11;
-        let R, G, B, wood = false, g0 = h;
+        let R, G, B, wood = false, g0 = h, sg = null;
         if (inside) {
           const k3 = k * 3, kc = (k + cols) * 3;
           R = alb[k3] * w00 + alb[k3 + 3] * w10 + alb[kc] * w01 + alb[kc + 3] * w11;
@@ -254,6 +257,9 @@ export class RendererPlus {
           m *= L;
           R *= m; G *= m; B *= m;
           }
+        } else if (this.scen && (sg = sceneryGround(this.scen, px, py, h))) {
+          // the clubhouse grounds: lawn, parking, the pool deck
+          R = sg.R * 0.92; G = sg.G * 0.92; B = sg.B * 0.92; h = sg.h;
         } else if (Math.hypot(Math.max(0, -px, px - hole.W), Math.max(0, -py, py - hole.L)) < this.BAND) {
           // forest floor under the trees just outside the hole
           const k = 0.5 + 0.35 * fbm(px * 0.4, py * 0.4, 3);
@@ -310,6 +316,7 @@ export class RendererPlus {
         zbuf[y * W + c] = 1e9;
       }
     }
+    drawScenery(this, this.scen, cam, (z) => Math.min(0.92, 1 - Math.exp(-z / 560)), HAZE);
     this._drawTrees(hole, cam);
     if (this._drawFlag) this._drawFlag(hole, cam);
     this.ms = performance.now() - t0;

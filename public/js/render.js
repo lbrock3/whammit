@@ -2,6 +2,7 @@
 // buffer, pixel-art tree sprites with a depth test, flag and cup, and a
 // pre-drawn sky.  The scene is rendered once per shot, like the original.
 
+import { prepareScenery, sceneryGround, drawScenery } from "./scenery.js";
 import { RES, GREEN, FRINGE, WATER, SAND, PINE, OAK, DOGWOOD, AZALEA, makeRng, valueNoise } from "/shared/course.js";
 
 const HAZE = [168, 188, 204];
@@ -125,6 +126,8 @@ export class Renderer {
     const { W, H, S, zs, fog } = this;
     const rgba = this.rgba, zbuf = this.zbuf;
     const hm = hole.height, colors = hole.colors, rows = hole.rows, cols = hole.cols;
+    if (this._scenHole !== hole) { this.scen = prepareScenery(hole); this._scenHole = hole; }
+    const scen = this.scen;
     const skyOff = Math.floor(((cam.yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) / (2 * Math.PI) * this.skyW);
     const skyShift = this.H - cam.horizon;
     for (let c = 0; c < W; c++) {
@@ -141,10 +144,12 @@ export class Renderer {
         const c0 = gx | 0, r0 = gy | 0, tx = gx - c0, ty = gy - r0;
         const k = r0 * cols + c0;
         let h = (hm[k] * (1 - tx) + hm[k + 1] * tx) * (1 - ty) + (hm[k + cols] * (1 - tx) + hm[k + cols + 1] * tx) * ty;
-        let R, G, B;
+        let R, G, B, sg = null;
         if (inside) {
           const ci = (Math.round(gy) * cols + Math.round(gx)) * 3;
           R = colors[ci]; G = colors[ci + 1]; B = colors[ci + 2];
+        } else if (scen && (sg = sceneryGround(scen, px, py, h))) {
+          R = sg.R; G = sg.G; B = sg.B; h = sg.h;
         } else {
           h += 13 + 4 * Math.sin(px * 0.21) * Math.cos(py * 0.17) + 2 * Math.sin(px * 0.9 + py * 0.7);
           let hash = Math.sin(px * 12.9898 + py * 78.233) * 43758.5453;
@@ -178,6 +183,7 @@ export class Renderer {
         zbuf[y * W + c] = 1e9;
       }
     }
+    drawScenery(this, scen, cam, (z) => Math.min(0.8, Math.max(0, (z - 160) / 700)), HAZE, true);
     this._drawTrees(hole, cam);
     this._drawFlag(hole, cam);
     return new ImageData(new Uint8ClampedArray(rgba), W, H);
