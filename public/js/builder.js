@@ -6,7 +6,7 @@
 // holes, and look at the hole through the game's own camera.  Saving always writes a copy
 // (a copy can then be saved again in place); the server checks the builder password.
 import { Course, Hole, RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, TERRAIN_NAMES, BASE_COLORS,
-         PINE, OAK, DOGWOOD, AZALEA, PLANT_NAMES, colorRegion } from "/shared/course.js";
+         PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, PLANT_NAMES, colorRegion } from "/shared/course.js";
 import { RendererPlus } from "./render_plus.js";
 import { Camera, shotCamera } from "./render.js";
 
@@ -47,6 +47,7 @@ const FIRST_TOOL = { hole: "tee", terrain: "paint", elev: "raise", plants: "plan
 const PLANT_SIZES = {
   [PINE]: [[14, 2.4], [20, 3], [27, 3.6]], [OAK]: [[9, 3.6], [13, 5], [17, 6.4]],
   [DOGWOOD]: [[5, 2], [7, 2.8], [9, 3.4]], [AZALEA]: [[1.2, 1.3], [1.8, 2], [2.6, 2.8]],
+  [SPRUCE]: [[8, 2.2], [12, 3], [17, 3.8]], [MAPLE]: [[8, 3.4], [12, 4.6], [16, 5.8]],
 };
 const PLAYING = new Set([FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE]);
 const PAINT_ORDER = [FAIRWAY, ROUGH, GREEN, FRINGE, SAND, WATER, TEE, STRAW];
@@ -332,7 +333,7 @@ function routeYards(h) {
   let y = 0; for (let k = 1; k < pts.length; k++) y += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
   return Math.round(y);
 }
-const PLANT_COLOR = { [PINE]: "rgb(26,80,36)", [OAK]: "rgb(62,112,40)", [DOGWOOD]: "rgb(214,170,196)", [AZALEA]: "rgb(222,62,150)" };
+const PLANT_COLOR = { [PINE]: "rgb(26,80,36)", [OAK]: "rgb(62,112,40)", [DOGWOOD]: "rgb(214,170,196)", [AZALEA]: "rgb(222,62,150)", [SPRUCE]: "rgb(40,84,76)", [MAPLE]: "rgb(78,128,46)" };
 
 function draw() {
   const h = H(), cv = $("bld-map"), g = cv.getContext("2d");
@@ -408,7 +409,7 @@ function info() {
   const offGreen = h.pins.filter(p => h.terrainAt(...p) !== GREEN).length;
   if (offGreen) warn.push(`${offGreen} pin${offGreen > 1 ? "s are" : " is"} off the green.`);
   if (h.trees.some(t => Math.hypot(t[0] - h.tee[0], t[1] - h.tee[1]) < t[3] + 2 && t[4] !== AZALEA)) warn.push("A tree is right on the tee.");
-  const counts = [0, 0, 0, 0];
+  const counts = PLANT_NAMES.map(() => 0);
   for (const t of h.trees) counts[t[4]] = (counts[t[4]] || 0) + 1;
   const plants = counts.map((n, k) => n ? `${n} ${PLANT_NAMES[k].toLowerCase()}${n > 1 ? "s" : ""}` : "").filter(Boolean).join(", ");
   $("bld-info").innerHTML = `<b>Hole ${B.cur + 1}</b> of ${B.holes.length} · par ${h.par} · <b>${routeYards(h)} yds</b> · ${h.pins.length} pin${h.pins.length > 1 ? "s" : ""}` +

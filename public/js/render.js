@@ -3,7 +3,7 @@
 // pre-drawn sky.  The scene is rendered once per shot, like the original.
 
 import { prepareScenery, sceneryGround, drawScenery } from "./scenery.js";
-import { RES, GREEN, FRINGE, WATER, SAND, PINE, OAK, DOGWOOD, AZALEA, makeRng, valueNoise } from "/shared/course.js";
+import { RES, GREEN, FRINGE, WATER, SAND, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, makeRng, valueNoise } from "/shared/course.js";
 
 const HAZE = [168, 188, 204];
 const WOODS = [30, 66, 30];
@@ -69,6 +69,27 @@ function makeSprite(kind, variant) {
     const tx = w >> 1;
     for (let y = Math.floor(h * 0.55); y < h; y++) for (let x = tx - 2; x < tx + 2; x++)
       if (a[(y * w + x) * 4 + 3] === 0 || y > h * 0.75) put(x, y, 86, 62, 40);
+  } else if (kind === SPRUCE) {    // a dense cone to the ground
+    w = 26; h = 56;
+    const base = [[30, 70, 44], [36, 76, 50], [76, 110, 110]][variant];
+    a = new Float32Array(w * h * 4);
+    for (let y = 1; y < h - 2; y++) {
+      const half = (w / 2 - 1) * Math.pow(y / h, 0.95) * (0.82 + 0.18 * ((y % 5) / 4));
+      for (let x = 0; x < w; x++) {
+        const u = (x - w / 2 + 0.5) / (half + 0.5);
+        if (Math.abs(u) > 1 || rng.random() < 0.08) continue;
+        const light = 1.15 - 0.4 * (u + 1) / 2 + rng.normal(0, 0.07);
+        const i = (y * w + x) * 4;
+        a[i] = base[0] * light; a[i + 1] = base[1] * light; a[i + 2] = base[2] * light; a[i + 3] = 255;
+      }
+    }
+    for (let y = h - 3; y < h; y++) { put(w >> 1, y, 80, 58, 40); put((w >> 1) - 1, y, 92, 66, 44); }
+  } else if (kind === MAPLE) {
+    w = 42; h = 42;
+    a = blobCanopy(w, h, rng, [[58, 104, 36], [68, 114, 40], [54, 96, 34]][variant], 34, [0.16, 0.84], [0.12, 0.66], [0.13, 0.25]);
+    const tx = w >> 1;
+    for (let y = Math.floor(h * 0.62); y < h; y++) for (let x = tx - 2; x < tx + 2; x++)
+      if (a[(y * w + x) * 4 + 3] === 0 || y > h * 0.8) put(x, y, 86, 62, 40);
   } else if (kind === AZALEA) {
     w = 40; h = 16;
     a = blobCanopy(w, h, rng, [42, 86, 34], 22, [0.12, 0.88], [0.45, 0.95], [0.1, 0.18]);
@@ -96,7 +117,7 @@ export class Renderer {
     for (let i = 0; i < steps; i++) this.zs[i] = 0.35 * Math.pow(zmax / 0.35, i / (steps - 1));
     this.fog = this.zs.map(z => Math.min(0.8, Math.max(0, (z - 160) / 700)));
     this.sprites = {};
-    for (const k of [PINE, OAK, DOGWOOD, AZALEA]) this.sprites[k] = [0, 1, 2].map(v => makeSprite(k, v));
+    for (const k of [PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE]) this.sprites[k] = [0, 1, 2].map(v => makeSprite(k, v));
     this._makeSky();
     this.rgba = new Uint8ClampedArray(W * H * 4);
     this.zbuf = new Float32Array(W * H);
@@ -208,7 +229,7 @@ export class Renderer {
       const sp = this.sprites[kind][i % 3];
       const hpx = th / depth * cam.f;
       if (hpx < 2 || hpx > 4 * H) continue;
-      const wpx = Math.max(1, Math.round(kind === PINE ? rad * 2.4 / depth * cam.f : hpx * sp.w / sp.h * (rad * 2.6 / th) * (sp.h / sp.w)));
+      const wpx = Math.max(1, Math.round(kind === PINE || kind === SPRUCE ? rad * 2.4 / depth * cam.f : hpx * sp.w / sp.h * (rad * 2.6 / th) * (sp.h / sp.w)));
       const hpi = Math.max(1, Math.round(hpx));
       const sx = W / 2 + side / depth * cam.f;
       const baseY = cam.horizon - (g - cam.z) / depth * cam.f;
@@ -352,7 +373,7 @@ export function renderOverhead(hole, maxW, maxH) {
   const toPx = (x, y) => [x * scale, h - y * scale];
   for (const [x, y, , rad, kind] of hole.trees) {
     const [cx, cy] = toPx(x, y);
-    ctx.fillStyle = kind === PINE ? "rgb(22,58,24)" : kind === OAK ? "rgb(40,80,30)" : kind === AZALEA ? "rgb(214,60,150)" : "rgb(200,120,160)";
+    ctx.fillStyle = kind === PINE ? "rgb(22,58,24)" : kind === OAK ? "rgb(40,80,30)" : kind === AZALEA ? "rgb(214,60,150)" : kind === SPRUCE ? "rgb(30,66,56)" : kind === MAPLE ? "rgb(52,94,32)" : "rgb(200,120,160)";
     ctx.beginPath(); ctx.arc(cx, cy, Math.max(1, rad * scale * 0.9), 0, Math.PI * 2); ctx.fill();
   }
   return { canvas: out, toPx, scale, h };

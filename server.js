@@ -188,7 +188,7 @@ function applyEdits(spec, edits) {
       h.extra_trees = e.trees.slice(0, 15000).map(t => {
         const q = pt(t, W, L);
         if (!q) return null;
-        return [q[0], q[1], Math.round((num(t[2], 0.5, 40) ?? 18) * 10) / 10, Math.round((num(t[3], 0.5, 9) ?? 3) * 10) / 10, [0, 1, 2, 3].includes(t[4]) ? t[4] : 0];
+        return [q[0], q[1], Math.round((num(t[2], 0.5, 40) ?? 18) * 10) / 10, Math.round((num(t[3], 0.5, 9) ?? 3) * 10) / 10, [0, 1, 2, 3, 4, 5].includes(t[4]) ? t[4] : 0];
       }).filter(Boolean);
       h.trees = { ...(h.trees || {}), random: false };   // every tree is now listed, so none are grown
     }

@@ -4,7 +4,7 @@
 // tree sprites with mipmaps.  Like the classic renderer it draws one still
 // picture per shot, so it can afford the extra work.
 
-import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, PINE, OAK, DOGWOOD, AZALEA, makeRng, greenRelief } from "/shared/course.js";
+import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, makeRng, greenRelief } from "/shared/course.js";
 import { Renderer } from "./render.js";
 import { prepareScenery, sceneryGround, inClearing, drawScenery } from "./scenery.js";
 
@@ -56,6 +56,24 @@ function sprite(kind, variant) {
       const a = rng.uniform(0, Math.PI * 2), d = Math.sqrt(rng.random());
       clumps.push({ x: w / 2 + Math.cos(a) * d * w * 0.38, y: h * 0.36 + Math.sin(a) * d * h * 0.3, r: w * rng.uniform(0.035, 0.075), z: rng.uniform(0, 10) });
     }
+  } else if (kind === SPRUCE) {   // Norway / blue spruce: a dense cone of drooping tiers, skirted to the ground
+    w = 120; h = 260;
+    trunk = { x: w / 2, top: h * 0.86, w0: 7, w1: 4 };
+    const tiers = 18;
+    for (let t = 0; t < tiers; t++) {
+      const ty = h * (0.03 + 0.88 * t / (tiers - 1)), tr = w * 0.47 * Math.pow((ty + h * 0.04) / h, 0.95);
+      for (let i = 0; i < 16 + t * 3; i++) {
+        const u = rng.uniform(-1, 1), d = Math.sqrt(Math.abs(u)) * Math.sign(u);
+        clumps.push({ x: w / 2 + d * tr, y: ty + h * 0.03 * Math.abs(d) + N(h * 0.014), r: w * rng.uniform(0.05, 0.085), z: rng.uniform(0, 10) * (1 - Math.abs(d) * 0.5) });
+      }
+    }
+  } else if (kind === MAPLE) {    // sugar / red maple: a full rounded crown on a short trunk
+    w = 210; h = 210;
+    trunk = { x: w / 2 + N(2), top: h * 0.6, w0: 13, w1: 6 };
+    for (let i = 0; i < 210; i++) {
+      const a = rng.uniform(0, Math.PI * 2), d = Math.sqrt(rng.random());
+      clumps.push({ x: w / 2 + Math.cos(a) * d * w * 0.42, y: h * 0.4 + Math.sin(a) * d * h * 0.37, r: w * rng.uniform(0.04, 0.075), z: rng.uniform(0, 10) });
+    }
   } else if (kind === AZALEA) {   // a low, wide mound of leaves covered in blooms, no trunk
     w = 180; h = 76;
     trunk = { x: w / 2, top: h, w0: 0, w1: 0 };
@@ -87,7 +105,9 @@ function sprite(kind, variant) {
       zb[y * w + x] = -5;
     }
   }
-  const base = kind === AZALEA ? [44, 86, 34] : kind === DOGWOOD ? [70, 112, 46] : kind === OAK ? [56, 98, 38] : [42, 80, 40];
+  const base = kind === SPRUCE ? [[30, 64, 44], [36, 70, 48], [60, 94, 90]][variant]      // two Norway, one blue
+    : kind === MAPLE ? [[60, 106, 36], [72, 116, 42], [56, 96, 36]][variant]
+    : kind === AZALEA ? [44, 86, 34] : kind === DOGWOOD ? [70, 112, 46] : kind === OAK ? [56, 98, 38] : [42, 80, 40];
   for (const c of clumps) {
     for (let y = Math.max(0, Math.floor(c.y - c.r)); y < Math.min(h, Math.ceil(c.y + c.r)); y++)
       for (let x = Math.max(0, Math.floor(c.x - c.r)); x < Math.min(w, Math.ceil(c.x + c.r)); x++) {
@@ -139,7 +159,7 @@ export class RendererPlus {
     this.zs = new Float32Array(this.S);
     for (let i = 0; i < this.S; i++) this.zs[i] = 0.3 * Math.pow(this.zmax / 0.3, i / (this.S - 1));
     this.sprites = {};
-    for (const k of [PINE, OAK, DOGWOOD, AZALEA]) this.sprites[k] = [0, 1, 2].map(v => sprite(k, v));
+    for (const k of [PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE]) this.sprites[k] = [0, 1, 2].map(v => sprite(k, v));
     this.rgba = new Uint8ClampedArray(W * H * 4);
     this.zbuf = new Float32Array(W * H);
   }
@@ -152,7 +172,7 @@ export class RendererPlus {
     // tree shadows, cast away from the sun
     const tanEl = Math.tan(SUN_EL), sdx = -Math.cos(SUN_AZ), sdy = -Math.sin(SUN_AZ);
     for (const [x, y, th, rad, kind] of hole.trees) {
-      const ch = kind === PINE ? th * 0.82 : th * 0.6, cr = kind === PINE ? rad * 1.25 : rad * 1.1;
+      const ch = kind === PINE ? th * 0.82 : kind === SPRUCE ? th * 0.45 : th * 0.6, cr = kind === PINE ? rad * 1.25 : rad * 1.1;
       const off = ch / tanEl, stretch = 1 / Math.sin(SUN_EL);
       const cx = x + sdx * off, cy = y + sdy * off;
       const R = cr * stretch + 1;
@@ -200,13 +220,17 @@ export class RendererPlus {
     // the band matches the hole's own woods: mostly pines in Georgia, mostly hardwoods in Indiana
     const woody = hole.trees.filter(t => t[4] !== AZALEA);
     const oakShare = woody.length ? woody.filter(t => t[4] === OAK).length / woody.length : 0.15;
+    const local = woody.filter(t => t[4] === SPRUCE || t[4] === MAPLE).length > woody.length * 0.1;   // courses with their own tree mix
     const BAND = 26, area = (hole.W + 2 * BAND) * (hole.L + 2 * BAND) - hole.W * hole.L;
     for (let k = 0; k < area / 26; k++) {
       const x = rng.uniform(-BAND, hole.W + BAND), y = rng.uniform(-BAND, hole.L + BAND);
       const r1 = rng.random(), r2 = rng.random(), r3 = rng.random();
       if (x >= -1 && x <= hole.W + 1 && y >= -1 && y <= hole.L + 1) continue;
       if (inClearing(this.scen, x, y)) continue;
-      extra.push(r3 >= Math.max(0.15, oakShare) ? [x, y, 16 + 11 * r1, 2.6 + r2, PINE] : [x, y, 10 + 6 * r1, 4.5 + 2 * r2, OAK]);
+      if (local) {   // copy a random tree of the hole's own, so the band has the same species and sizes
+        const t = woody[Math.floor(r3 * woody.length)];
+        extra.push([x, y, t[2] * (0.85 + 0.3 * r1), t[3] * (0.85 + 0.3 * r2), t[4]]);
+      } else extra.push(r3 >= Math.max(0.15, oakShare) ? [x, y, 16 + 11 * r1, 2.6 + r2, PINE] : [x, y, 10 + 6 * r1, 4.5 + 2 * r2, OAK]);
     }
     this.trees = hole.trees.concat(extra);
     this.BAND = BAND;
@@ -340,7 +364,7 @@ export class RendererPlus {
       const [x, y, th, rad, kind] = trees[i];
       const sp = this.sprites[kind][i % 3];
       // broadleaf crowns keep the picture's own proportions, so tall oaks don't get squeezed into lollipops
-      const widthY = kind === PINE ? rad * 3.0 : kind === AZALEA ? rad * 2.3 : Math.max(rad * 2.5, th * sp.w / sp.h * 0.95);
+      const widthY = kind === PINE ? rad * 3.0 : kind === SPRUCE ? rad * 2.3 : kind === AZALEA ? rad * 2.3 : Math.max(rad * 2.5, th * sp.w / sp.h * 0.95);
       const flip = (i * 2654435761 >>> 0) % 2 === 1;   // mirror half the trees so neighbours differ
       const hpx = th / depth * cam.f, wpx = widthY / depth * cam.f;
       if (hpx < 2) continue;

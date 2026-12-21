@@ -36,13 +36,25 @@ export function prepareScenery(hole) {
     }
     return { sc, x0, y0, x1, y1, w, h, kind, faces: buildFaces(sc) };
   });
-  return { sites, W: hole.W, L: hole.L };
+  // a coarse bucket grid so a hole with many sites (houses along it) stays quick to look up
+  const B = 24, gx0 = Math.min(...sites.map(s => s.x0)) - 4, gy0 = Math.min(...sites.map(s => s.y0)) - 4;
+  const gw = Math.ceil((Math.max(...sites.map(s => s.x1)) + 4 - gx0) / B) + 1, gh = Math.ceil((Math.max(...sites.map(s => s.y1)) + 4 - gy0) / B) + 1;
+  const grid = Array.from({ length: gw * gh }, () => []);
+  for (const s of sites)
+    for (let r = Math.floor((s.y0 - 3 - gy0) / B); r <= Math.floor((s.y1 + 3 - gy0) / B); r++)
+      for (let c = Math.floor((s.x0 - 3 - gx0) / B); c <= Math.floor((s.x1 + 3 - gx0) / B); c++) grid[r * gw + c].push(s);
+  return { sites, W: hole.W, L: hole.L, B, gx0, gy0, gw, gh, grid };
+}
+const EMPTY = [];
+function near(S, x, y) {
+  const c = Math.floor((x - S.gx0) / S.B), r = Math.floor((y - S.gy0) / S.B);
+  return c < 0 || r < 0 || c >= S.gw || r >= S.gh ? EMPTY : S.grid[r * S.gw + c];
 }
 
 // ground colour and height for a point outside the hole, or null when it isn't in a clearing.
 // h is the height the renderer would use there; the site's own level takes over with distance.
 export function sceneryGround(S, px, py, h) {
-  for (const s of S.sites) {
+  for (const s of near(S, px, py)) {
     if (px < s.x0 || px >= s.x1 || py < s.y0 || py >= s.y1) continue;
     const c = (px - s.x0) | 0, r = (py - s.y0) | 0, k = s.kind[r * s.w + c];
     const out = Math.hypot(Math.max(0, -px, px - S.W), Math.max(0, -py, py - S.L));
@@ -70,7 +82,7 @@ export function sceneryGround(S, px, py, h) {
 // a clearing covers this point (no woods, no filler trees there)
 export function inClearing(S, x, y) {
   if (!S) return false;
-  for (const s of S.sites) if (x >= s.x0 - 2 && x < s.x1 + 2 && y >= s.y0 - 2 && y < s.y1 + 2) return true;
+  for (const s of near(S, x, y)) if (x >= s.x0 - 2 && x < s.x1 + 2 && y >= s.y0 - 2 && y < s.y1 + 2) return true;
   return false;
 }
 

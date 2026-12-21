@@ -33,7 +33,7 @@ function flight(h, start, yaw, club, power) {
 // would this tree catch the ball anywhere along (part of) the path?  same test as the physics
 function blocks(h, t, path) {
   const [tx, ty, th, rad, kind] = t;
-  const gz = h.heightAt(tx, ty), lo = gz + (kind === PINE ? th * 0.45 : kind === AZALEA ? 0 : th * 0.25), hi = gz + th;
+  const gz = h.heightAt(tx, ty), lo = gz + (kind === PINE ? th * 0.45 : kind === AZALEA ? 0 : kind === 4 ? th * 0.05 : th * 0.25), hi = gz + th;
   for (const [x, y, z] of path) if (Math.hypot(x - tx, y - ty) < rad * 0.85 + 0.6 && z > lo - 0.5 && z < hi) return true;
   return false;
 }
