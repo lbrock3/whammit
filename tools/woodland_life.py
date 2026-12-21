@@ -127,7 +127,7 @@ k, lab, st, _ = cv2.connectedComponentsWithStats(m)
 roofs = []
 for i in range(1, k):
     x, y, w, hh, a = st[i]
-    if not (45 <= a <= 450):           # 100-1000 m2: houses, not sheds or shopping centres
+    if not (45 <= a <= (260 if args.outside_course else 450)):   # 100-1000 m2 (600 where neighbouring roofs and drives run together): houses, not sheds or shopping centres
         continue
     sel = lab[y:y + hh, x:x + w] == i
     cs, _ = cv2.findContours(sel.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -150,6 +150,20 @@ if args.outside_course:
     for cl in club:                                   # the mapped clubhouse itself
         a = float(cv2.contourArea(cl)) * PX * PX
         roofs.append((cl, (float(cl[:, 0].mean()), float(cl[:, 1].mean())), 1e9, [128, 128, 132]))
+CANOPY = ((N_ - R_) / (N_ + R_ + 1e-6) > 0.3) & ((R_ + G_ + B_) / 3 < 120)
+def screened(f, h, ux, uy, cx, cy):
+    """True when a belt of trees stands between the hole's edge and the house on the photo"""
+    ex, ey = min(max(ux, 0), h["width"]), min(max(uy, 0), h["length"])
+    px, py = hole_to_px(f, [ex], [ey]); px, py = float(px[0]), float(py[0])
+    n = max(2, int(math.hypot(cx - px, cy - py)))
+    xs = np.linspace(px, cx, n).astype(int); ys = np.linspace(py, cy, n).astype(int)
+    keep = (xs >= 0) & (ys >= 0) & (xs < CANOPY.shape[1]) & (ys < CANOPY.shape[0])
+    along = CANOPY[ys[keep], xs[keep]][: int(n * 0.85)]       # not the house's own yard trees
+    run = best = 0
+    for v in along:                                   # a belt of trees 6 m+ deep hides it
+        run = run + 1 if v else 0; best = max(best, run)
+    return best * PX >= 6
+
 WALLS = [([224, 216, 196], "siding"), ([236, 232, 222], "siding"), ([196, 184, 160], "siding"), ([170, 176, 178], "siding"),
          ([150, 84, 66], "brick"), ([176, 112, 86], "brick"), ([214, 204, 182], "siding")]
 SEE = 110            # yds outside a hole's grid within which its houses are drawn
@@ -174,6 +188,8 @@ for hn, f in frames.items():
         win = TER[max(0, r0 - w_):max(0, r0 + w_), max(0, c0 - w_):max(0, c0 + w_)]
         if win.size and np.isin(win, [1, 2, 3, 5, 6]).any():
             continue
+        if args.outside_course and out > 8 and screened(f, h, ux, uy, cx, cy):
+            continue                     # woods stand between it and the hole: it can't be seen from the course
         bx, by = px_to_hole(f, box[:, 0], box[:, 1])
         poly = [[round(float(p), 1), round(float(q), 1)] for p, q in zip(bx, by)]
         z = float(H[min(rows - 1, max(0, r0)), min(cols - 1, max(0, c0))])
