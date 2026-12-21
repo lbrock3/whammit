@@ -1,0 +1,95 @@
+{
+ "_source": "Regular men's tee yardages from the clubs' scorecards: Augusta National member tees (golfcompendium.com scorecard), Bowden White tees and Woodland CC White tees (golfpass.com scorecards). Oak Mountain: no hole-by-hole tee map exists, so White tees are set at 90% of the traced back-tee lengths (the scorecard's White/Gold ratio is 0.88).",
+ "augusta_national": {
+  "name": "Member",
+  "yards": [
+   365,
+   515,
+   340,
+   170,
+   400,
+   165,
+   330,
+   480,
+   395,
+   450,
+   400,
+   145,
+   455,
+   380,
+   475,
+   145,
+   370,
+   385
+  ]
+ },
+ "bowden": {
+  "name": "White",
+  "yards": [
+   401,
+   380,
+   306,
+   141,
+   494,
+   356,
+   501,
+   204,
+   391,
+   502,
+   474,
+   142,
+   288,
+   246,
+   274,
+   132,
+   358,
+   394
+  ]
+ },
+ "woodland": {
+  "name": "White",
+  "yards": [
+   319,
+   120,
+   478,
+   484,
+   340,
+   334,
+   346,
+   156,
+   345,
+   359,
+   459,
+   135,
+   351,
+   333,
+   335,
+   485,
+   141,
+   314
+  ]
+ },
+ "oak_mountain": {
+  "name": "White",
+  "yards": [
+   472,
+   366,
+   139,
+   449,
+   287,
+   346,
+   274,
+   150,
+   321,
+   249,
+   376,
+   397,
+   328,
+   172,
+   411,
+   156,
+   191,
+   266
+  ]
+ }
+}
