@@ -1,5 +1,5 @@
 {
- "_source": "Regular men's tee yardages from the clubs' scorecards: Augusta National member tees (golfcompendium.com scorecard), Bowden White tees and Woodland CC White tees (golfpass.com scorecards). Oak Mountain: White tees from the club's scorecard (oakmountainchampionshipgolf.com).",
+ "_source": "Regular men's tee yardages from the clubs' scorecards: Augusta National member tees (golfcompendium.com scorecard), Bowden White tees and Woodland CC White tees (golfpass.com scorecards). Oak Mountain: White tees from the club's scorecard (oakmountainchampionshipgolf.com). Brickyard: Gold tees from the club's 2024 scorecard (brickyardgolf.com).",
  "augusta_national": {
   "name": "Member",
   "yards": [
@@ -90,6 +90,29 @@
    372,
    465,
    365
+  ]
+ },
+ "brickyard": {
+  "name": "Gold",
+  "yards": [
+   412,
+   200,
+   398,
+   436,
+   175,
+   536,
+   372,
+   383,
+   477,
+   428,
+   174,
+   488,
+   392,
+   143,
+   399,
+   424,
+   418,
+   439
   ]
  }
 }
