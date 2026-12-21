@@ -560,6 +560,15 @@ function drawWhiteBall(c, x, y, r) {
   if (r >= 2) { c.strokeStyle = "rgba(60,70,60,0.45)"; c.lineWidth = 0.6; c.stroke(); }
 }
 
+// The green's grid (and its break) shows for putts and for chips and pitches onto the green:
+// any shot from within CHIP_GRID yards of the pin, whatever the club.
+const CHIP_GRID = 60;
+function gridWanted(club, ball) {
+  if (!S.showGrid || !S.hole) return false;
+  if (isPutter(club)) return true;
+  return !!ball && Math.hypot(S.hole.pin[0] - ball[0], S.hole.pin[1] - ball[1]) <= CHIP_GRID;
+}
+
 function renderView() {
   const st = S.state, p = st.players[st.turn];
   const [bx, by] = p.ball;
@@ -567,7 +576,10 @@ function renderView() {
   S.cam = shotCamera(S.hole, bx, by, S.aimYaw, putting, VH);
   const vc = viewCam(S.cam), VW = SW * VS, VHH = VH * VS;
   const img = renderer.render(S.hole, vc);
-  if (putting && S.showGrid) renderer.drawGreenGrid(img, S.hole, vc, S.gridStyle === "links" ? S.hole.heightAt(bx, by) : S.hole.heightAt(...S.hole.pin), S.gridStyle);
+  // the Links grid exaggerates the slopes about a reference height: the ball's on the green,
+  // the pin's when chipping from off it (the ball may be well below or above the green)
+  const onGreenNow = S.hole.terrainAt(bx, by) === GREEN;
+  if (gridWanted(S.club, p.ball)) renderer.drawGreenGrid(img, S.hole, vc, S.gridStyle === "links" && putting && onGreenNow ? S.hole.heightAt(bx, by) : S.hole.heightAt(...S.hole.pin), S.gridStyle);
   vctx.putImageData(img, 0, 0);
   // every ball still in play, including your own when it's in view: white
   for (const q of st.players) {
@@ -1281,7 +1293,7 @@ function drawInfoStack() {
 function toggleGrid() {
   S.showGrid = !S.showGrid;
   localStorage.setItem("fw386-grid", S.showGrid ? "1" : "0");
-  if (S.view && S.state && S.state.turn !== null && isPutter(S.club)) renderView();
+  if (S.view && S.state && S.state.turn !== null) renderView();
 }
 function toggleGridStyle() {
   S.gridStyle = S.gridStyle === "links" ? "contour" : "links";
@@ -1292,7 +1304,7 @@ function drawContourLegend() {
   if (S.gridStyle === "links") return;
   const st = S.state;
   const mine = S.myPids.has(st.turn), club = mine ? S.club : (S.remoteClub ?? S.club);
-  if (!S.showGrid || !isPutter(club) || !S.hole) return;
+  if (!S.hole || !gridWanted(club, st.players[st.turn] && st.players[st.turn].ball)) return;
   const x = 16, w = 9;
   const y = Math.max(140, (S.cardBottom || 100) + 34);
   const h = Math.max(60, Math.min(118, SH - 10 - 26 - 5 - 26 - 5 - 50 - 30 - 46 - y));
