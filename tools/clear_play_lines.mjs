@@ -9,8 +9,9 @@
 // removals stick.
 // usage: node tools/clear_play_lines.mjs courses/bowden.json [--dry]
 import fs from "node:fs";
-import { Course, FAIRWAY, GREEN, FRINGE, TEE, SAND, WATER, AZALEA, PINE } from "../shared/course.js";
+import { Course, useTees, FAIRWAY, GREEN, FRINGE, TEE, SAND, WATER, AZALEA, PINE } from "../shared/course.js";
 import { simulateShot, suggestClub, DRIVER, CLUBS } from "../shared/physics.js";
+import { planDrive } from "../shared/drive_plan.js";
 
 const file = process.argv[2], dry = process.argv.includes("--dry");
 const spec = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -53,6 +54,8 @@ for (let i = 0; i < course.length; i++) {
     }
   }
   const why = new Map();
+  for (const teeSet of s.tees ? ["back", "regular"] : ["back"]) {
+  useTees(h, teeSet);
   h.trees.forEach((t, k) => {
     if (t[4] !== AZALEA && SURFACES.has(h.terrainAt(t[0], t[1]))) why.set(k, "on the " + ["", "fairway", "green", "bunker", "water", "tee", "fringe"][h.terrainAt(t[0], t[1])]);
   });
@@ -64,9 +67,15 @@ for (let i = 0; i < course.length; i++) {
       const carry = CLUBS[club][1], power = Math.min(1, Math.max(0.6, d / carry));
       for (const dy of [-1.5, 0, 1.5]) shots.push({ yaw: Math.atan2(p[0] - h.tee[0], p[1] - h.tee[1]) + dy * Math.PI / 180, club, power, part: 1 });
     }
-  } else {
+  } else if (teeSet === "back") {
     const tgt = h.route && h.route.length ? h.route[0] : gc;
     for (const dy of [-2, 0, 2]) shots.push({ yaw: Math.atan2(tgt[0] - h.tee[0], tgt[1] - h.tee[1]) + dy * Math.PI / 180, club: DRIVER, power: 1, part: 0.6 });
+  } else {
+    // forward tees: the drive the game aims for you (the ideal landing spot), give or take a little
+    h.pin = h.pins[0]; h.greenMu = 0.055; h.greenGive = 1;
+    const corner = (h.route || []).find(p => Math.hypot(p[0] - h.tee[0], p[1] - h.tee[1]) >= MIN_CORNER), tgt = corner || gc;
+    const plan = planDrive(h, h.tee, DRIVER, [0, 0], Math.atan2(tgt[0] - h.tee[0], tgt[1] - h.tee[1]));
+    if (plan) for (const dy of [-2, 0, 2]) shots.push({ yaw: plan.yaw + dy * Math.PI / 180, club: DRIVER, power: plan.power, part: 0.6 });
   }
   for (const sh of shots) {
     const path = flight(h, h.tee, sh.yaw, sh.club, sh.power);
@@ -85,6 +94,8 @@ for (let i = 0; i < course.length; i++) {
       if (along > 0 && along < 25 && off < t[3] * 0.6 + 1.5) why.set(k, "trunk right in front of the tee");
     });
   }
+  }
+  useTees(h, "back");
   if (!why.size) continue;
   console.log(`hole ${i + 1} (par ${h.par}): removing ${why.size}`);
   for (const [k, w] of why) { const t = h.trees[k]; console.log(`   (${(+t[0]).toFixed(1)}, ${(+t[1]).toFixed(1)}) ${["pine", "oak", "dogwood", "azalea"][t[4]]}: ${w}`); }

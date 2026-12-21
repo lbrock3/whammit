@@ -183,6 +183,22 @@ export function colorRegion(hole, r0, r1, c0, c1, noise) {
   }
 }
 
+// Which tees a hole is played from: "back" (the course's tee) or "regular" (the regular
+// men's tees, where the course has them).  Sets hole.tee and hole.yardage.
+export const TEE_SETS = { back: "Back tees", regular: "Regular men's tees" };
+export function useTees(hole, set) {
+  const s = hole.spec;
+  if (!hole._backTee) hole._backTee = [hole.tee.slice(), hole.yardage];
+  if (set === "regular" && s.tees && s.tees.regular) {
+    hole.tee = s.tees.regular.slice();
+    hole.yardage = (s.yardages && s.yardages.regular) || hole.yardage;
+  } else {
+    hole.tee = hole._backTee[0].slice();
+    hole.yardage = hole._backTee[1];
+  }
+  return hole;
+}
+
 export class Hole {
   constructor(spec, number, seed, { colors = true, raw = null } = {}) {
     this.spec = spec;

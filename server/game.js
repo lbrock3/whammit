@@ -1,7 +1,7 @@
 // Game rules for one room.  The server is the referee: it simulates every
 // shot so all players see exactly the same ball flight.
 
-import { Course, TERRAIN_NAMES } from "../shared/course.js";
+import { useTees, Course, TERRAIN_NAMES } from "../shared/course.js";
 import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, TAP_INS, holeOrder, cleanSettings, DEFAULT_SETTINGS, mulligansLeft } from "../shared/settings.js";
 import { simulateShot, shotToWire, MPH, CLUBS, DEVASTATOR, DRIVER, isPutter } from "../shared/physics.js";
 
@@ -107,7 +107,7 @@ export class Game {
 
   beginHole() {
     this.course.forget(this.holeIdx);   // only the hole being played stays built
-    const h = this.hole;
+    const h = useTees(this.hole, this.settings.tees);
     const cr = this.condRand();
     h.pin = h.pins[Math.floor(cr() * h.pins.length)];
     h.greenMu = GREEN_SPEEDS[this.settings.greens].mu;

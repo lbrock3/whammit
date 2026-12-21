@@ -136,6 +136,8 @@ The host can allow mulligans in the lobby: **No mulligans** (the default), **1 p
 
 The host can also allow **tap-ins** in the lobby: **Off** (the default), **Inside 1 ft**, **Inside 2 ft** or **Inside 3 ft**. When a shot stops closer to the hole than that, the ball is knocked in for one more stroke, so nobody has to putt the short ones. Tournament rounds never use tap-ins.
 
+The host also picks the **Tees**: **Back tees** (the default, the courses' longest tees) or **Regular men's tees**. Augusta's regular tees are its member tees (6,370 yds in the game vs 6,365 on the club's scorecard), Bowden's and Woodland's their White tees (6,001 vs 5,984 and 5,802 vs 5,834). They're the mapped tee boxes on each hole that match the scorecard; where a hole's regular tee is within 10 yds of the back tee, both play from the back tee, and on Augusta 8 and Bowden 8 and 12, where the map had no forward box, one was laid on the hole's line at the scorecard distance. Tournament rounds always use the back tees. `node tools/add_tees.mjs courses/x.json <key>` adds regular tees from the yardages in `tools/data/regular_tees.json`; run `tools/clear_play_lines.mjs` after it (it checks the tee shots from every set of tees).
+
 The host also picks which **Holes** to play: **All holes**, **Front 9**, **Back 9**, or **Pick holes...**, which shows a box for each hole of the course (all ticked to start; untick the ones to skip). Picked holes are played in course order, and the scorecard shows their real hole numbers. Tournament rounds always play every hole.
 
 ### Tournaments and official rounds

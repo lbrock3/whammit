@@ -19,6 +19,20 @@ function margin(hole, x, y) {
   return 12;
 }
 
+// how far a point is from the hole's own line (tee -> corners -> green), so drives stay on this
+// hole and don't go looking for a neighbouring hole's fairway
+function offLine(hole, start, p) {
+  const gc = (hole.spec && hole.spec.green && hole.spec.green.center) || hole.pin;
+  const pts = [start, ...(hole.route || []).filter(q => Math.hypot(q[0] - start[0], q[1] - start[1]) >= 60), gc];
+  let best = Infinity;
+  for (let k = 1; k < pts.length; k++) {
+    const a = pts[k - 1], b = pts[k], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1e-9;
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2));
+    best = Math.min(best, Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy));
+  }
+  return best;
+}
+
 function score(hole, start, yaw, club, power, wind, seed) {
   const r = simulateShot(hole, start, yaw, club, power, 0, wind, seed, 0);
   if (r.penalty || r.outcome === "water" || r.outcome === "woods") return { s: -1000, r };
@@ -27,6 +41,8 @@ function score(hole, start, yaw, club, power, wind, seed) {
   const dPin = Math.hypot(hole.pin[0] - e[0], hole.pin[1] - e[1]);
   let s = (LIE_SCORE[t] ?? 0) - dPin * 0.35 - (r.hitTree ? 80 : 0);
   if (t === FAIRWAY || t === GREEN || t === FRINGE) s += margin(hole, e[0], e[1]) * 3;
+  const off = offLine(hole, start, e);
+  if (off > 28) s -= 150 + (off - 28) * 4;                     // that's another hole
   return { s, r };
 }
 

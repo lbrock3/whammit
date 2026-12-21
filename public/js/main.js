@@ -1,5 +1,5 @@
 // Just Tap It In browser client.
-import { Course, GREEN, FRINGE, SAND, TERRAIN_NAMES, BASE_COLORS } from "/shared/course.js";
+import { Course, useTees, GREEN, FRINGE, SAND, TERRAIN_NAMES, BASE_COLORS } from "/shared/course.js";
 import { CLUBS, PUTTER, DEVASTATOR, SURFACE, suggestClub, suggestPutter, isPutter, putterReach, simulateShot } from "/shared/physics.js";
 import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, MULLIGAN_RULES, SCORING, TAP_INS, HOLE_SETS, cleanSettings, describeSettings, mulligansLeft, skinsResult } from "/shared/settings.js";
 import { findPuttLine } from "/shared/puttline.js";
@@ -204,7 +204,7 @@ $("lobby-greens").innerHTML = Object.entries(GREEN_SPEEDS).map(([k, v]) =>
 $("lobby-firm").innerHTML = Object.entries(GREEN_FIRMNESS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
 function sendSettings() {
   const s = cleanSettings({ wind: $("lobby-wind").value, greens: $("lobby-greens").value, firmness: $("lobby-firm").value, mulligans: $("lobby-mull").value, scoring: $("lobby-scoring").value, tapins: $("lobby-tapins").value,
-                         holes: $("lobby-holes").value, picked: [...document.querySelectorAll("#lobby-pick input:checked")].map(b => +b.value) });
+                         tees: $("lobby-tees").value, holes: $("lobby-holes").value, picked: [...document.querySelectorAll("#lobby-pick input:checked")].map(b => +b.value) });
   localStorage.setItem("fw386-conditions", JSON.stringify(s));
   S.socket.emit("settings", s);
 }
@@ -217,6 +217,7 @@ $("lobby-scoring").innerHTML = Object.entries(SCORING).map(([k, v]) => `<option 
 $("lobby-scoring").onchange = sendSettings;
 $("lobby-tapins").innerHTML = Object.entries(TAP_INS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
 $("lobby-tapins").onchange = sendSettings;
+$("lobby-tees").onchange = sendSettings;
 $("lobby-holes").innerHTML = Object.entries(HOLE_SETS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
 $("lobby-holes").onchange = () => {
   // picking starts with every hole ticked, so you untick the ones to skip
@@ -362,7 +363,7 @@ function showLobby(info) {
   const canSet = S.isHost && !tour;
   $("lobby-settings-wrap").classList.toggle("hidden", !canSet);
   $("lobby-course-wrap").classList.toggle("hidden", !canSet);
-  if (canSet) { $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-firm").value = conds.firmness; $("lobby-mull").value = conds.mulligans; $("lobby-scoring").value = conds.scoring; $("lobby-tapins").value = conds.tapins; $("lobby-holes").value = conds.holes; }
+  if (canSet) { $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-firm").value = conds.firmness; $("lobby-mull").value = conds.mulligans; $("lobby-scoring").value = conds.scoring; $("lobby-tapins").value = conds.tapins; $("lobby-holes").value = conds.holes; $("lobby-tees").value = conds.tees; }
   if (canSet) drawPick(conds, info.courseFile); else $("lobby-pick").classList.add("hidden");
   $("lobby-course-name").textContent = canSet ? (conds.mulligans !== "off" ? "Rounds with mulligans are just for fun. For an official card, play a tournament round." : "")
     : `Course: ${info.courseName} \u00B7 ${describeSettings(conds)}`;
@@ -478,7 +479,7 @@ async function applyState(st) {
   if (!S.course) return;
   if (st.hole !== S.holeIdx) {
     S.holeIdx = st.hole;
-    S.hole = S.course.hole(st.hole);
+    S.hole = useTees(S.course.hole(st.hole), cleanSettings(st.settings).tees);
     S.overhead = null;
     S.showCard = false;
     const h = S.hole;

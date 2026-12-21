@@ -171,7 +171,14 @@ function applyEdits(spec, edits) {
     const W = h.width, L = h.length;
     if (typeof e.name === "string") h.name = e.name.trim().slice(0, 40);
     if ([3, 4, 5, 6].includes(e.par)) h.par = e.par;
-    if (e.tee) { const t = pt(e.tee, W, L); if (t) h.tee = t; }
+    if (e.tee) {
+      const t = pt(e.tee, W, L);
+      if (t) {
+        // regular tees that shared the back tee move with it
+        if (h.tees && h.tees.regular && h.tees.regular[0] === h.tee[0] && h.tees.regular[1] === h.tee[1]) h.tees.regular = t.slice();
+        h.tee = t;
+      }
+    }
     if (Array.isArray(e.pins)) {
       const pins = e.pins.map(q => pt(q, W, L)).filter(Boolean).slice(0, 8);
       if (pins.length) h.pins = pins;
@@ -198,6 +205,13 @@ function applyEdits(spec, edits) {
     const pts = [h.tee, ...(h.route || []), h.green.center];
     let y = 0; for (let k = 1; k < pts.length; k++) y += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
     h.yardage = Math.round(y);
+    if (h.tees) {
+      // keep the tee sets in step: back is the hole's tee; the regular tees are measured the same way
+      h.tees.back = h.tee.slice();
+      const r = h.tees.regular || h.tee, rp = [r, ...(h.route || []).filter(q => Math.hypot(q[0] - r[0], q[1] - r[1]) >= 60), h.green.center];
+      let yr = 0; for (let k = 1; k < rp.length; k++) yr += Math.hypot(rp[k][0] - rp[k - 1][0], rp[k][1] - rp[k - 1][1]);
+      h.yardages = { back: h.yardage, regular: Math.min(h.yardage, Math.round(yr)) };
+    }
     holes.push(h);
   }
   if (!holes.length) throw new Error("A course needs at least one hole.");
