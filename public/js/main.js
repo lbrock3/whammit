@@ -1,6 +1,6 @@
 // Just Tap It In browser client.
 import { Course, useTees, GREEN, FRINGE, SAND, TERRAIN_NAMES, BASE_COLORS } from "/shared/course.js";
-import { CLUBS, PUTTER, DEVASTATOR, DOUBLE_BOOST, devBoost, SURFACE, suggestClub, suggestPutter, isPutter, putterReach, simulateShot } from "/shared/physics.js";
+import { CLUBS, PUTTER, DEVASTATOR, DOUBLE_BOOST, devBoost, TRAJ, trajCarry, SURFACE, suggestClub, suggestPutter, isPutter, putterReach, simulateShot } from "/shared/physics.js";
 import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, MULLIGAN_RULES, SCORING, TAP_INS, HOLE_SETS, cleanSettings, describeSettings, mulligansLeft, skinsResult } from "/shared/settings.js";
 import { findPuttLine } from "/shared/puttline.js";
 import { planDrive } from "/shared/drive_plan.js";
@@ -519,6 +519,7 @@ function ballInfo(p) {
 
 function setupTurn(p) {
   S.shape = 0;
+  S.traj = 0;
   const { bx, by, d, lie, dh } = ballInfo(p);
   const [px, py] = S.hole.pin;
   S.aimYaw = Math.atan2(px - bx, py - by);
@@ -870,6 +871,7 @@ window.addEventListener("keydown", (e) => {
   else if (k === "Tab") { e.preventDefault(); S.showCard = !S.showCard; }
   else if (k === "l" || k === "L") { toggleLine(); }
   else if (k === "d" || k === "D") { if (!isPutter(S.club)) setShape({ "0": -1, "-1": 1, "1": 2, "2": 0 }[String(S.shape || 0)]); }
+  else if (k === "h" || k === "H") { if (!isPutter(S.club) && S.shape !== 2) setTraj({ "0": 1, "1": -1, "-1": 0 }[String(S.traj || 0)]); }
   else if (k === "g" || k === "G") toggleGrid();
   else if (k === "v" || k === "V") { if (myTurn()) renderView(); }
   else if (k === "Enter") nextHole();
@@ -962,7 +964,8 @@ const CHIP_REACH = (club) => Math.max(8, Math.min(25, 10 + (13 - club) * 1.3)); 
 // the current player's Devastator level: 0, 1, or 2 for the Double Devastator
 const devLevel = () => (S.state && S.state.turn !== null && S.state.players[S.state.turn] ? S.state.players[S.state.turn].devastator || 0 : 0);
 // a club's full carry, with the Double Devastator's extra power
-const carryOf = (club) => Math.round(CLUBS[club][1] * devBoost(club, devLevel()));
+const trajOn = (club = S.club) => !isPutter(club) && !(S.shape === 2 && club >= 4) ? (S.traj || 0) : 0;
+const carryOf = (club) => Math.round(CLUBS[club][1] * devBoost(club, devLevel()) * trajCarry(trajOn(club)));
 function clubMax(club = S.club, shape = S.shape) {
   if (isPutter(club)) return putterReach(club, S.hole);
   return shape === 2 && club >= 4 ? CHIP_REACH(club) : carryOf(club);
@@ -974,11 +977,16 @@ function drawShapeButtons() {
   const idle = S.swing.state === "idle";
   SHAPES.filter(([v]) => v !== 2 || S.club >= 4).forEach(([v, label], i) =>
     button(label, 424, 318 + i * 22, 56, 18, () => setShape(v), idle || (S.shape || 0) === v, (S.shape || 0) === v ? "gold" : "dark"));
+  // trajectory: high / normal / low (not for chips)
+  if (S.shape === 2 && S.club >= 4) return;
+  [[1, "High"], [0, "Normal"], [-1, "Low"]].forEach(([v, label], i) =>
+    button(label, 364, 318 + i * 22, 56, 18, () => setTraj(v), idle || (S.traj || 0) === v, (S.traj || 0) === v ? "gold" : "dark"));
 }
+function setTraj(v) { if (myTurn() && S.swing.state === "idle") { S.traj = v; clampAim(); sendAim(); play("tick"); } }
 function fireShot() {
   // send the raw snap-line miss; the server applies difficulty and overswing
   S.socket.emit("shot", { pid: S.state.turn, club: S.club, yaw: S.aimYaw, power: S.swing.power / 100, accuracy: S.swing.acc,
-                          shape: isPutter(S.club) || (S.shape === 2 && S.club < 4) ? 0 : (S.shape || 0) });
+                          shape: isPutter(S.club) || (S.shape === 2 && S.club < 4) ? 0 : (S.shape || 0), traj: trajOn() });
   S.waitingShot = true; S.shotFired = true;
 }
 
@@ -1424,17 +1432,18 @@ function idealPower() {
   const d = Math.hypot(px - bx, py - by), putt = isPutter(S.club);
   // the planned drive, while its aim and club are kept: full power, or less when the fairway runs out
   const dp = S.drivePlan;
-  if (dp && p.strokes === 0 && dp.club === S.club && Math.abs(dp.yaw - S.aimYaw) < 1e-6 && (S.shape || 0) === 0) return Math.round(dp.power * 100);
+  if (dp && p.strokes === 0 && dp.club === S.club && Math.abs(dp.yaw - S.aimYaw) < 1e-6 && (S.shape || 0) === 0 && !trajOn()) return Math.round(dp.power * 100);
   if (S.club === DEVASTATOR || (!putt && d > CLUBS[S.club][1] * 1.15)) return null;
   const shape = putt || (S.shape === 2 && S.club < 4) ? 0 : (S.shape || 0);
-  const key = JSON.stringify([st.hole, p.ball, S.hole.pin, S.club, S.aimYaw.toFixed(3), shape, st.wind]);
+  const traj = trajOn();
+  const key = JSON.stringify([st.hole, p.ball, S.hole.pin, S.club, S.aimYaw.toFixed(3), shape, traj, st.wind]);
   const now = performance.now();
   if (key !== S.guideKey) { S.guideKey = key; S.guideAt = now; S.guide = undefined; }
   if (S.guide !== undefined) return S.guide;
   if (now - S.guideAt < 120) return null;            // wait for the aim to settle
   const target = putt ? d + 0.4 : d, wind = putt ? [0, 0] : st.wind;
   const reach = (pw) => {
-    const r = simulateShot(S.hole, p.ball, S.aimYaw, S.club, pw, 0, wind, 0, shape);
+    const r = simulateShot(S.hole, p.ball, S.aimYaw, S.club, pw, 0, wind, 0, shape, traj);
     if (r.outcome === "holed") return target;
     const e = r.end || r.path[r.path.length - 1];
     if (!e) return 0;

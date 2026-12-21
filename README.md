@@ -29,6 +29,7 @@ Then open http://localhost:3000. To test multiplayer by yourself, open a second 
 | Swing (Links 386 style, the default) | **Hold Space** for the backswing, **let go** to set power, **press** again at the snap line | Hold the round gauge, let go, tap at the snap line |
 | Swing (three clicks, Menu → Swing) | **Space**: start → set **power** → hit the **snap line** | Tap the round gauge three times |
 | Draw / Straight / Fade / Chip | **D** cycles them | The buttons beside the gauge |
+| High / Normal / Low trajectory | **H** cycles them | The buttons beside the gauge |
 | Aim | Click in the view, or click/drag on the hole map to place the aiming marker; **←/→** to nudge (hold Shift for fine) | Tap the view, or tap/drag on the map |
 | Rotate 15° left / right | **Q / E** | ↺ ↻ on the gauge |
 | Face the pin again | **F** | Menu |
@@ -127,6 +128,8 @@ The host picks the conditions in the lobby (in a one-player game, that's you). E
 The putters are rated on a medium green, so on faster greens each one reaches farther (the gauge shows the real distance, e.g. Mid · 63 ft on tournament greens) and you need a softer stroke. Approach shots also release more on fast greens. The putting line, the slope arrow and the contour grid all account for the speed. The lie panel shows the speed while you putt.
 
 ### Mulligans
+
+**High and low shots.** Beside Draw / Straight / Fade, pick **High**, **Normal** or **Low** (or press **H**). A low shot is a punch: it launches about 28% lower with less spin, carries about 6% less at full power, runs out much further and rides under the wind (a 15 mph crosswind moves a low driver about 15 yds instead of 23, and into the wind it carries further than a normal one). A high shot launches about 25% higher with more spin, carries about 2% less, peaks well above the trees and stops almost where it lands, but the wind moves it more. The gauge shows each club's carry for the trajectory you pick. Chips and putts aren't affected; each shot starts on Normal.
 
 **Putts hit far too hard bounce out.** A putt that reaches the hole slowly enough drops (up to about 1.75 yd/s). One going faster that crosses the middle of the cup hits the back wall, hops up and out (1-3 inches high), and rolls on at about half speed, knocked a little sideways if it came in off centre, with a rattle and a "bounced out" message. Fast putts that only catch the edge lip out as before. The cup is checked along the ball's whole path, so even very fast putts can't skip over it.
 

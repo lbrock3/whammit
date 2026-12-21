@@ -501,7 +501,7 @@ io.on("connection", (socket) => {
     if (!room) return;
     const g = room.game, p = g.players[m.pid];
     if (!p || p.client !== socket.data.client) return;
-    const out = g.shot(m.pid, m.club, m.yaw, m.power, m.accuracy, m.shape);
+    const out = g.shot(m.pid, m.club, m.yaw, m.power, m.accuracy, m.shape, m.traj);
     if (out) { io.to(room.code).emit("shot", out); broadcastState(room); }
   });
 

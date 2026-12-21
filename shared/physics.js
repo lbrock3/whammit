@@ -149,13 +149,27 @@ function fly(v0, launchDeg, rpm, aim = [0, 1], tilt = 0, wind = [0, 0], z0 = 0, 
   return { pts, vel: [vx, vy, vz], end: [x, y, z], t, rpm: rpm * Math.exp(-t / TAU), apex: apex - z0 };
 }
 
+// Trajectory: low (a punch: lower launch, less spin, a little shorter, runs out and rides
+// under the wind) or high (higher launch, more spin, lands steep and stops).  Full power with
+// any trajectory carries `carry` times the club's normal distance.
+export const TRAJ = {
+  "-1": { name: "Low", launch: 0.72, spin: 0.75, carry: 0.94 },
+  "0": { name: "Normal", launch: 1, spin: 1, carry: 1 },
+  "1": { name: "High", launch: 1.25, spin: 1.15, carry: 0.98 },
+};
+export const cleanTraj = (t) => (t === -1 || t === 1 ? t : [-1, 1].includes(Math.round(Number(t))) ? Math.round(Number(t)) : 0);
+export const trajCarry = (t) => TRAJ[String(cleanTraj(t))].carry;
+
 // Each club: carry as a function of ball speed (spin scales with speed, launch stays put),
-// so the swing meter's power maps linearly onto carry.
-let TABLE = null;
-export function clubTable() {
-  if (TABLE) return TABLE;
-  TABLE = CLUBS.map(([name, carry, launch, rpm]) => {
+// so the swing meter's power maps linearly onto carry.  One table per trajectory.
+const TABLES = {};
+export function clubTable(traj = 0) {
+  traj = cleanTraj(traj);
+  if (TABLES[traj]) return TABLES[traj];
+  const T = TRAJ[String(traj)];
+  return (TABLES[traj] = CLUBS.map(([name, carry, launch0, rpm0]) => {
     if (name.endsWith("putter")) return null;
+    const launch = Math.min(52, launch0 * T.launch), rpm = rpm0 * T.spin;
     // find the full-swing ball speed that carries `carry`
     let lo = 20, hi = 140;
     for (let i = 0; i < 40; i++) {
@@ -180,8 +194,7 @@ export function clubTable() {
       speeds.push(f); carries.push(best);
     }
     return { speeds, carries, carry, vFull, rpm, launch };
-  });
-  return TABLE;
+  }));
 }
 
 function interp(x, xs, ys) {
@@ -196,9 +209,9 @@ function interp(x, xs, ys) {
 }
 
 // swing fraction of a full shot (ball speed and spin scale together)
-function speedFrac(club, power) {
-  const { speeds, carries, carry } = clubTable()[club];
-  return interp(carry * power, carries, speeds);
+function speedFrac(club, power, traj = 0) {
+  const { speeds, carries, carry } = clubTable(traj)[club];
+  return interp(carry * trajCarry(traj) * power, carries, speeds);
 }
 
 export function suggestClub(dist, lie, hasDevastator = false, hole = null) {
@@ -235,7 +248,7 @@ export function launchFor(club, accuracy, shape = 0) {
   return { start, tilt };
 }
 
-export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed = 0, shape = 0) {
+export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed = 0, shape = 0, traj = 0) {
   const rng = makeRng(seed);
   const res = { path: [], end: null, outcome: "ok", penalty: 0, carry: 0, total: 0, lie: null, hitTree: false };
   const [sx, sy] = start;
@@ -246,7 +259,9 @@ export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed
   if (isPutter(club)) return putt(hole, start, yaw, power, accuracy, res, club);
 
   const [name] = CLUBS[club];
-  const tab = clubTable()[club];
+  if (shape === 2) traj = 0;                          // a chip has its own flight
+  traj = cleanTraj(traj);
+  const tab = clubTable(traj)[club];
   let [spinMult, dLaunch, jitter, mult] = lieOf(lie);
   const explode = lie === SAND && (name === "S Wedge" || name === "L Wedge");
   if (explode) { mult = 0.85; spinMult = 0.55; dLaunch = 4; }
@@ -255,7 +270,7 @@ export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed
   // only goes a third of the club's speed, launches lower and spins less, so it lands and runs.
   // Pick the distance with the club (a lob wedge chip barely rolls, a 7 iron chip runs).
   const chip = shape === 2;
-  const f = chip ? CHIP_SPEED * Math.min(1.1, 0.82 + 0.03 * (13 - club)) * Math.sqrt(pwr) : speedFrac(club, pwr);   // chip distance roughly follows the power
+  const f = chip ? CHIP_SPEED * Math.min(1.1, 0.82 + 0.03 * (13 - club)) * Math.sqrt(pwr) : speedFrac(club, pwr, traj);   // chip distance roughly follows the power
   const v0 = tab.vFull * f;
   const rpm = tab.rpm * f * spinMult * (chip ? 0.5 : 1) * (1 + rng.uniform(-0.04, 0.04));
   const launch = (tab.launch + dLaunch) * (chip ? 0.75 : 1);
@@ -569,9 +584,9 @@ export function shotToWire(res) {
 }
 
 // Numbers for a shot, for tests and the range: carry, apex, landing angle, spin.
-export function flightNumbers(club, power = 1, accuracy = 0, wind = [0, 0], shape = 0) {
-  const tab = clubTable()[club];
-  const f = speedFrac(club, power);
+export function flightNumbers(club, power = 1, accuracy = 0, wind = [0, 0], shape = 0, traj = 0) {
+  const tab = clubTable(traj)[club];
+  const f = speedFrac(club, power, traj);
   const { start, tilt } = launchFor(club, accuracy, shape);
   const fl = fly(tab.vFull * f, tab.launch, tab.rpm * f, [Math.sin(start), Math.cos(start)], tilt, wind);
   const [vx, vy, vz] = fl.vel;

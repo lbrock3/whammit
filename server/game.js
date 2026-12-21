@@ -3,7 +3,7 @@
 
 import { useTees, Course, TERRAIN_NAMES } from "../shared/course.js";
 import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, TAP_INS, holeOrder, cleanSettings, DEFAULT_SETTINGS, mulligansLeft } from "../shared/settings.js";
-import { simulateShot, shotToWire, MPH, CLUBS, DEVASTATOR, DRIVER, isPutter, devBoost } from "../shared/physics.js";
+import { simulateShot, shotToWire, MPH, CLUBS, DEVASTATOR, DRIVER, isPutter, devBoost, cleanTraj } from "../shared/physics.js";
 
 export const MAX_STROKES = 10;
 
@@ -183,7 +183,7 @@ export class Game {
     return true;
   }
 
-  shot(pid, club, yaw, power, accuracy, shape = 0) {
+  shot(pid, club, yaw, power, accuracy, shape = 0, traj = 0) {
     if (this.phase !== "playing" || pid !== this.turn) return null;
     const p = this.players[pid], h = this.hole;
     club = Math.max(0, Math.min(CLUBS.length - 1, club | 0));
@@ -196,8 +196,9 @@ export class Game {
     this.lastShot = { pid, ball: p.ball.slice(), lie: p.lie, strokes: p.strokes };
     shape = isPutter(club) ? 0 : [-1, 0, 1, 2].includes(Math.round(Number(shape))) ? Math.round(Number(shape)) : 0;   // 2 = chip
     if (shape === 2 && club < 4) shape = 0;          // chips are for irons and wedges
+    traj = isPutter(club) || shape === 2 ? 0 : cleanTraj(traj);   // -1 low, 0 normal, 1 high
     const res = simulateShot(h, p.ball.slice(), yaw, club, power * devBoost(club, p.devastator), accuracy, this.wind,
-                             Math.floor(this.rand() * 2 ** 30), shape);
+                             Math.floor(this.rand() * 2 ** 30), shape, traj);
     p.strokes += 1 + res.penalty;
     p.ball = res.end.slice();
     p.lie = res.lie;
@@ -211,7 +212,7 @@ export class Game {
       msg = `Tapped in: ${scoreName(p.strokes, h.par)}`;
     }
     else if (p.strokes >= MAX_STROKES) { p.holed = true; p.pickedUp = true; p.strokes = MAX_STROKES; msg = "Picked up"; }
-    const out = { pid, club, power, accuracy, rawAccuracy: rawAcc, yaw, shape, result: shotToWire(res), scoreMsg: msg, tapIn,
+    const out = { pid, club, power, accuracy, rawAccuracy: rawAcc, yaw, shape, traj, result: shotToWire(res), scoreMsg: msg, tapIn,
                   lieName: res.lie !== null && res.lie !== undefined ? TERRAIN_NAMES[res.lie] : "",
                   toPin: Math.round(this.dist(p) * 10) / 10 };
     this.advanceTurn();
