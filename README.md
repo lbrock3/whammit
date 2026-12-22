@@ -34,11 +34,12 @@ Then open http://localhost:3000. To test multiplayer by yourself, open a second 
 | Rotate 15° left / right | **Q / E** | ↺ ↻ on the gauge |
 | Face the pin again | **F** | **To pin** button, Menu |
 | Take a mulligan (when allowed) | **U** | Mulligan button |
+| Keep the shot (when asked about a mulligan) | **K** (or **Enter**) | Keep shot button |
 | Change club | **↑/↓** | **+ / −** on the gauge |
 | Hole map / Scorecard / Green grid | **M** / **Tab** / **G** | Menu / Scorecard / Menu |
 | Menu (map, grid, leave the game) | **Esc** | Menu |
 | Putting line (Wuss only) | **L** | Show line |
-| Next hole (host) | **Enter** | Next hole button |
+| Next hole (host) | **N** (or **Enter**) | Next hole button |
 | Chat | **T**, type, **Enter** | Chat button |
 
 ### The screen
@@ -137,7 +138,7 @@ The putters are rated on a medium green, so on faster greens each one reaches fa
 
 **Drives aim at the ideal landing spot.** On par 4s and 5s the tee shot starts aimed where the game's own ball physics, in that hole's wind, find the best drive: the widest part of the fairway as close to the pin as it gets, with room for a slight miss, clear of trees, bunkers and water (`shared/drive_plan.js`). If that's a shorter drive than full power, the power guide's tick on the gauge shows how hard to hit it. Change the aim and the guide goes back to normal.
 
-The host can allow mulligans in the lobby: **No mulligans** (the default), **1 per hole**, **3 per round** or **Unlimited**. After you hit a shot, the view stays where your ball stopped and asks whether to take a mulligan: **Mulligan** (or **U**) or **Keep shot** (or **Enter**), before it moves on to your next shot. If you keep it, a gold **Mulligan** button stays beside Chat (or press **U**) until the next shot is played. It puts your ball back where it was and takes the stroke off, as if the shot never happened. You don't have to wait for the ball to stop: while your shot is still in the air or rolling, press **U** (or tap the gold **Mulligan** button above Chat) and the shot is cut short and replayed. A shot that leaves the ball in tap-in range can still be taken back too, even when the tap-in finished the hole. You can use it until the next shot is played, and only for your own shot. The button shows how many you have left, and the scorecard shows how many each player has used. Rounds with mulligans are just for fun: official rounds don't allow them.
+The host can allow mulligans in the lobby: **No mulligans** (the default), **1 per hole**, **3 per round** or **Unlimited**. After you hit a shot, the view stays where your ball stopped and asks whether to take a mulligan: **Mulligan** (or **U**) or **Keep shot** (or **K** / **Enter**), before it moves on to your next shot. If you keep it, a gold **Mulligan** button stays beside Chat (or press **U**) until the next shot is played. It puts your ball back where it was and takes the stroke off, as if the shot never happened. You don't have to wait for the ball to stop: while your shot is still in the air or rolling, press **U** (or tap the gold **Mulligan** button above Chat) and the shot is cut short and replayed. A shot that leaves the ball in tap-in range can still be taken back too, even when the tap-in finished the hole. You can use it until the next shot is played, and only for your own shot. The button shows how many you have left, and the scorecard shows how many each player has used. Rounds with mulligans are just for fun: official rounds don't allow them.
 
 The host can also allow **tap-ins** in the lobby: **Off** (the default), **Inside 1 ft**, **Inside 2 ft** or **Inside 3 ft**. When a shot stops closer to the hole than that, the ball is knocked in for one more stroke, so nobody has to putt the short ones. Tournament rounds never use tap-ins.
 

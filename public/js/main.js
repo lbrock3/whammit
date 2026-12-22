@@ -749,7 +749,7 @@ function drawMullAsk() {
   text("Take a mulligan and hit it again?", SW / 2, y + 6, WHITE, FONT(10), "center");
   const left = a.left === Infinity ? "" : ` (${a.left} left)`;
   button(`Mulligan${left}${TOUCH ? "" : "  [U]"}`, x + 10, y + 22, 120, 20, mullAskTake, !a.sent, "gold");
-  button(`Keep shot${TOUCH ? "" : "  [Enter]"}`, x + 140, y + 22, 100, 20, mullAskKeep, !a.sent, "dark");
+  button(`Keep shot${TOUCH ? "" : "  [K]"}`, x + 140, y + 22, 100, 20, mullAskKeep, !a.sent, "dark");
 }
 
 const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
@@ -892,7 +892,7 @@ window.addEventListener("keydown", (e) => {
   if ((k === "u" || k === "U") && earlyMulligan()) return;
   if (S.mullAsk) {
     if (k === "u" || k === "U") mullAskTake();
-    else if (k === "Enter" || k === "Escape" || k === " " || k === "Spacebar") { e.preventDefault(); mullAskKeep(); }
+    else if (k === "k" || k === "K" || k === "Enter" || k === "Escape" || k === " " || k === "Spacebar") { e.preventDefault(); mullAskKeep(); }
     return;
   }
   if (k === "t" || k === "T") { e.preventDefault(); openChat(); return; }
@@ -911,6 +911,7 @@ window.addEventListener("keydown", (e) => {
   else if (k === "g" || k === "G") toggleGrid();
   else if (k === "v" || k === "V") { if (myTurn()) renderView(); }
   else if (k === "Enter") nextHole();
+  else if (k === "n" || k === "N") { if (S.state && S.state.phase === "hole_done") nextHole(); }
   else if (k === "Escape") { if (S.swing.state === "back" || S.swing.state === "down") S.swing.reset(); else if (S.menuOpen) S.menuOpen = false; else if (S.showCard) S.showCard = false; else S.menuOpen = true; }
 });
 
@@ -1854,7 +1855,7 @@ function drawScorecard() {
   // what happens next
   const by2 = byy + h + 10;
   if (st.phase === "hole_done") {
-    if (S.isHost) button("Next hole  ›", SW / 2 - 60, by2, 120, 24, nextHole, !busy(), "gold");
+    if (S.isHost) button(TOUCH ? "Next hole  ›" : "Next hole  [N]", SW / 2 - 60, by2, 120, 24, nextHole, !busy(), "gold");
     else { const m = "Waiting for the host to start the next hole"; const mw = textW(m, FONT(8.5)) + 20; rrect(SW / 2 - mw / 2, by2, mw, 20, 3, PANEL); text(m, SW / 2, by2 + 5.5, WHITE, FONT(8.5), "center"); }
   } else if (st.phase === "round_done" && st.tournament) {
     button("See the leaderboard", SW / 2 - 155, by2, 150, 24, toLeaderboard, !busy(), "gold");
