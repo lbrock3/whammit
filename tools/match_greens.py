@@ -59,10 +59,6 @@ def place(mask_t, val_t, mask_g):
     iou=ok.mean()
     return out[::-1], iou
 from scipy import ndimage
-src,dst,TD=sys.argv[1],sys.argv[2],sys.argv[3]
-ONLY=set(int(x) for x in sys.argv[4].split(',')) if len(sys.argv)>4 else None   # optional: only these holes
-c=json.load(open(src))
-SIG=3*RES   # cells: broad shape vs fine detail split (~3 yds)
 def encode(h,z):
     lo=np.floor(z.min()*1000)/1000; hi=max(lo+0.01,np.ceil(z.max()*1000)/1000)
     q=np.round((z-lo)/(hi-lo)*65535).astype(np.int64)
@@ -73,41 +69,49 @@ def smooth_in(a,m,s):
     w=ndimage.gaussian_filter(m.astype(float),s); return ndimage.gaussian_filter(np.where(m,a,0),s)/np.maximum(w,1e-6)
 def slope_at(z,x,y):
     r,cc=int(y*RES),int(x*RES); gy,gx=np.gradient(z,1/RES); return np.hypot(gx[r,cc],gy[r,cc])
-for i,h in enumerate(c['holes']):
-    if ONLY and i+1 not in ONLY: continue
-    z,t=decode(h); g=green_mask(h,t)
-    mt,vt=thumb(f'{TD}/t{i+1}.png'); v,_=place(mt,vt,g)
-    m=g&~np.isnan(v)
-    # map value -> height, same spread as the lidar green
-    T=np.full(z.shape,np.nan)
-    T[m]=z[m].mean()+(v[m]-v[m].mean())*z[m].std()/max(v[m].std(),1e-6)
-    # fill unmapped green cells from nearest
-    idx=ndimage.distance_transform_edt(~m,return_indices=True)[1]; T=T[idx[0],idx[1]]
-    D=smooth_in(T,g,SIG)-smooth_in(z,g,SIG)          # broad-shape correction on the green
-    # extend outward and fade over ~5 yds so fringe/collars follow without a step
-    dist=ndimage.distance_transform_edt(~g)/RES
-    Dx=D[idx[0],idx[1]] if True else D
-    idg=ndimage.distance_transform_edt(~g,return_indices=True)[1]; Dx=D[idg[0],idg[1]]
-    fade=np.clip(1-dist/5,0,1); fade=fade*fade*(3-2*fade)
-    zn=z+Dx*fade
-    before=[slope_at(z,*p) for p in h['pins']]; after=[slope_at(zn,*p) for p in h['pins']]
-    gy,gx=np.gradient(zn,1/RES); s=np.hypot(gx,gy)
-    gy0,gx0=np.gradient(z,1/RES); s0=np.hypot(gx0,gy0)
-    corr=np.corrcoef(zn[m],v[m])[0,1]
-    print(f"{i+1:2d} corr->{corr:+.2f} mean slope {s0[g].mean()*100:.1f}->{s[g].mean()*100:.1f}% p95 {np.percentile(s0[g],95)*100:.1f}->{np.percentile(s[g],95)*100:.1f}% pins {" ".join(f"{a*100:.1f}" for a in before)} -> {" ".join(f"{a*100:.1f}" for a in after)}")
-    # holes cut only where a ball can stop (<=3% for about a yard round), >=3 yds from the edge
-    flat=ndimage.uniform_filter((s<=0.03).astype(float),RES+1)>0.99
-    inner=ndimage.uniform_filter(g.astype(float),6*RES+1)>0.97
-    ok=lambda p: inner[int(p[1]*RES),int(p[0]*RES)] and flat[int(p[1]*RES),int(p[0]*RES)]
-    n=len(h['pins']); keep=[p for p in h['pins'] if ok(p)]
-    ys,xs=np.nonzero(inner&flat); rng=np.random.default_rng(200+i)
-    for _ in range(2000):
-        if len(keep)>=n or not len(xs): break
-        k=rng.integers(len(xs)); p=[round((xs[k]+.5)/RES,1),round((ys[k]+.5)/RES,1)]
-        if all(np.hypot(p[0]-q[0],p[1]-q[1])>7 for q in keep): keep.append(p)
-    # first pin stays the first if it survived (tournament pins)
-    moved=n-sum(1 for p in h['pins'] if ok(p))
-    if moved: print(f'   moved {moved} pin(s); {len(keep)} pins')
-    h['pins']=keep
-    encode(h,zn)
-json.dump(c,open(dst,'w'),separators=(',',':'))
+def main():
+    src,dst,TD=sys.argv[1],sys.argv[2],sys.argv[3]
+    ONLY=set(int(x) for x in sys.argv[4].split(',')) if len(sys.argv)>4 else None   # optional: only these holes
+    c=json.load(open(src))
+    SIG=3*RES   # cells: broad shape vs fine detail split (~3 yds)
+    for i,h in enumerate(c['holes']):
+        if ONLY and i+1 not in ONLY: continue
+        z,t=decode(h); g=green_mask(h,t)
+        mt,vt=thumb(f'{TD}/t{i+1}.png'); v,_=place(mt,vt,g)
+        m=g&~np.isnan(v)
+        # map value -> height, same spread as the lidar green
+        T=np.full(z.shape,np.nan)
+        T[m]=z[m].mean()+(v[m]-v[m].mean())*z[m].std()/max(v[m].std(),1e-6)
+        # fill unmapped green cells from nearest
+        idx=ndimage.distance_transform_edt(~m,return_indices=True)[1]; T=T[idx[0],idx[1]]
+        D=smooth_in(T,g,SIG)-smooth_in(z,g,SIG)          # broad-shape correction on the green
+        # extend outward and fade over ~5 yds so fringe/collars follow without a step
+        dist=ndimage.distance_transform_edt(~g)/RES
+        Dx=D[idx[0],idx[1]] if True else D
+        idg=ndimage.distance_transform_edt(~g,return_indices=True)[1]; Dx=D[idg[0],idg[1]]
+        fade=np.clip(1-dist/5,0,1); fade=fade*fade*(3-2*fade)
+        zn=z+Dx*fade
+        before=[slope_at(z,*p) for p in h['pins']]; after=[slope_at(zn,*p) for p in h['pins']]
+        gy,gx=np.gradient(zn,1/RES); s=np.hypot(gx,gy)
+        gy0,gx0=np.gradient(z,1/RES); s0=np.hypot(gx0,gy0)
+        corr=np.corrcoef(zn[m],v[m])[0,1]
+        print(f"{i+1:2d} corr->{corr:+.2f} mean slope {s0[g].mean()*100:.1f}->{s[g].mean()*100:.1f}% p95 {np.percentile(s0[g],95)*100:.1f}->{np.percentile(s[g],95)*100:.1f}% pins {" ".join(f"{a*100:.1f}" for a in before)} -> {" ".join(f"{a*100:.1f}" for a in after)}")
+        # holes cut only where a ball can stop (<=3% for about a yard round), >=3 yds from the edge
+        flat=ndimage.uniform_filter((s<=0.03).astype(float),RES+1)>0.99
+        inner=ndimage.uniform_filter(g.astype(float),6*RES+1)>0.97
+        ok=lambda p: inner[int(p[1]*RES),int(p[0]*RES)] and flat[int(p[1]*RES),int(p[0]*RES)]
+        n=len(h['pins']); keep=[p for p in h['pins'] if ok(p)]
+        ys,xs=np.nonzero(inner&flat); rng=np.random.default_rng(200+i)
+        for _ in range(2000):
+            if len(keep)>=n or not len(xs): break
+            k=rng.integers(len(xs)); p=[round((xs[k]+.5)/RES,1),round((ys[k]+.5)/RES,1)]
+            if all(np.hypot(p[0]-q[0],p[1]-q[1])>7 for q in keep): keep.append(p)
+        # first pin stays the first if it survived (tournament pins)
+        moved=n-sum(1 for p in h['pins'] if ok(p))
+        if moved: print(f'   moved {moved} pin(s); {len(keep)} pins')
+        h['pins']=keep
+        encode(h,zn)
+    json.dump(c,open(dst,'w'),separators=(',',':'))
+
+if __name__ == "__main__":
+    main()
