@@ -2,10 +2,11 @@
 // shot so all players see exactly the same ball flight.
 
 import { useTees, Course, TERRAIN_NAMES } from "../shared/course.js";
-import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, TAP_INS, holeOrder, cleanSettings, DEFAULT_SETTINGS, mulligansLeft } from "../shared/settings.js";
+import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, TAP_INS, holeOrder, cleanSettings, DEFAULT_SETTINGS, mulligansLeft, LEON_CLUB } from "../shared/settings.js";
 import { simulateShot, shotToWire, MPH, CLUBS, DEVASTATOR, DRIVER, isPutter, devBoost, cleanTraj } from "../shared/physics.js";
 
 export const MAX_STROKES = 10;
+const LEON_IRON = CLUBS.findIndex(c => c[0] === "5 Iron");
 
 // How much a mistimed third click hurts.  window = % of the meter around the
 // snap line that still counts as perfect; mult scales the hook/slice.
@@ -98,7 +99,7 @@ export class Game {
     this.order = holeOrder(this.settings, this.course.length);   // the course holes this round plays
     this.pos = 0;
     this.holeIdx = this.order[0];
-    for (const p of this.players) { p.scores = []; p.devastator = p.devastatorNext = false; p.mulligans = 0; }
+    for (const p of this.players) { p.scores = []; p.devastator = p.devastatorNext = false; p.mulligans = 0; p.leon = p.leonNext = false; }
     this.honors = this.players.map(p => p.id);
     this.beginHole();
   }
@@ -126,6 +127,8 @@ export class Game {
       p.mullHole = 0;
       p.devastator = p.devastatorNext;   // earned on the previous hole: 1 for a birdie, 2 (Double) for an eagle or better
       p.devastatorNext = 0;
+      p.leon = !!p.leonNext;             // Leon Mode: a double bogey or worse on the previous hole
+      p.leonNext = false;
     }
     this.phase = "playing";
     this.advanceTurn();
@@ -150,12 +153,13 @@ export class Game {
   finishHole() {
     // a tap-in can still be taken back with a mulligan, so remember how things stood
     if (this.lastShot && this.lastShot.tapIn)
-      this.lastShot.finish = { honors: this.honors.slice(), devNext: this.players.map(p => p.devastatorNext) };
+      this.lastShot.finish = { honors: this.honors.slice(), devNext: this.players.map(p => p.devastatorNext), leonNext: this.players.map(p => p.leonNext) };
     this.turn = null;
     for (const p of this.players) {
       p.scores.push(p.strokes);
       // birdie: the Devastator; eagle or better: the Double Devastator (+15% power)
       p.devastatorNext = p.pickedUp || p.strokes >= this.hole.par ? 0 : p.strokes <= this.hole.par - 2 ? 2 : 1;
+      p.leonNext = this.leonOn() && p.strokes >= this.hole.par + 2;
     }
     const prev = new Map(this.honors.map((id, i) => [id, i]));
     this.honors = this.players.slice()
@@ -183,6 +187,11 @@ export class Game {
     return true;
   }
 
+  // Leon Mode is on in this round (never in tournament rounds)
+  leonOn() { return this.settings.leon !== "off" && this.condSeed === null; }
+  // this player's next shot is the Leon Mode tee shot
+  leonShot(p) { return !!p.leon && p.strokes === 0 && this.leonOn(); }
+
   shot(pid, club, yaw, power, accuracy, shape = 0, traj = 0) {
     if (this.phase !== "playing" || pid !== this.turn) return null;
     const p = this.players[pid], h = this.hole;
@@ -197,8 +206,17 @@ export class Game {
     shape = isPutter(club) ? 0 : [-1, 0, 1, 2].includes(Math.round(Number(shape))) ? Math.round(Number(shape)) : 0;   // 2 = chip
     if (shape === 2 && club < 4) shape = 0;          // chips are for irons and wedges
     traj = isPutter(club) || shape === 2 ? 0 : cleanTraj(traj);   // -1 low, 0 normal, 1 high
-    const res = simulateShot(h, p.ball.slice(), yaw, club, power * devBoost(club, p.devastator), accuracy, this.wind,
-                             Math.floor(this.rand() * 2 ** 30), shape, traj);
+    const seed = Math.floor(this.rand() * 2 ** 30);
+    let res, leon = false;
+    if (this.leonShot(p)) {
+      // Leon Mode: the Ping Beryllium Copper 5 iron, worm-burned about 150 yds whatever the
+      // swing; the timing of the snap still sends it left or right
+      leon = true; club = LEON_IRON; shape = 3; traj = 0;
+      const want = 150 + (this.rand() * 2 - 1) * 8;
+      res = simulateShot(h, p.ball.slice(), yaw, club, want, accuracy, this.wind, seed, 3, 0);
+      power = 1;
+    } else
+      res = simulateShot(h, p.ball.slice(), yaw, club, power * devBoost(club, p.devastator), accuracy, this.wind, seed, shape, traj);
     p.strokes += 1 + res.penalty;
     p.ball = res.end.slice();
     p.lie = res.lie;
@@ -212,7 +230,7 @@ export class Game {
       msg = `Tapped in: ${scoreName(p.strokes, h.par)}`;
     }
     else if (p.strokes >= MAX_STROKES) { p.holed = true; p.pickedUp = true; p.strokes = MAX_STROKES; msg = "Picked up"; }
-    const out = { pid, club, power, accuracy, rawAccuracy: rawAcc, yaw, shape, traj, result: shotToWire(res), scoreMsg: msg, tapIn,
+    const out = { pid, club, power, accuracy, rawAccuracy: rawAcc, yaw, shape, traj, result: shotToWire(res), scoreMsg: msg, tapIn, leon: leon ? LEON_CLUB : undefined,
                   lieName: res.lie !== null && res.lie !== undefined ? TERRAIN_NAMES[res.lie] : "",
                   toPin: Math.round(this.dist(p) * 10) / 10 };
     this.advanceTurn();
@@ -232,7 +250,7 @@ export class Game {
     const p = this.players[pid], ls = this.lastShot;
     if (ls.finish) {   // the tap-in ended the hole: reopen it
       for (const q of this.players) q.scores.pop();
-      this.players.forEach((q, i) => { q.devastatorNext = ls.finish.devNext[i]; });
+      this.players.forEach((q, i) => { q.devastatorNext = ls.finish.devNext[i]; q.leonNext = (ls.finish.leonNext || [])[i] || false; });
       this.honors = ls.finish.honors;
       this.phase = "playing";
     }
@@ -280,7 +298,7 @@ export class Game {
       players: this.players.map(p => ({ id: p.id, name: p.name, client: p.client, scores: p.scores,
         strokes: p.strokes, ball: p.ball, holed: p.holed, lie: p.lie, connected: p.connected, pickedUp: p.pickedUp,
         difficulty: p.difficulty, devastator: p.devastator, devastatorNext: p.devastatorNext,
-        mulligans: p.mulligans || 0, mullHole: p.mullHole || 0 })),
+        mulligans: p.mulligans || 0, mullHole: p.mullHole || 0, leon: this.leonShot(p), leonNext: !!p.leonNext })),
       // scores line up with holes: the course hole indexes played, in order
       holes: this.course ? this.order : [],
       pars: this.course ? this.order.map(i => this.course.holeSpecs[i].par) : [],

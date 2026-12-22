@@ -259,6 +259,7 @@ export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed
   const ax = Math.sin(yaw), ay = Math.cos(yaw);
   if (isPutter(club)) return putt(hole, start, yaw, power, accuracy, res, club);
 
+  if (shape === 3) return wormBurner(hole, start, yaw, power, accuracy, rng, res);
   const [name] = CLUBS[club];
   if (shape === 2) traj = 0;                          // a chip has its own flight
   traj = cleanTraj(traj);
@@ -299,6 +300,60 @@ export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed
   // backspin at landing, about the horizontal axis square to travel (tree hits kill it)
   const spinIn = res.hitTree ? 0 : fl.rpm * Math.cos(tilt) / MPS_TO_RPM;
   afterLanding(hole, res, [lx, ly, lz], vel, start, spinIn);
+  return res;
+}
+
+// Leon Mode's worm burner: thinned off the bottom of the face, it never gets more than a foot
+// or two off the ground - a few skips, then it scuttles along the turf and dies about `dist`
+// yards out (power is the distance here).  Rough and pine straw grab it, a bunker or the water
+// stops it, a tree trunk in the way knocks it back.  A mistimed snap still pulls it left or
+// right, and it curls a little the same way.
+function wormBurner(hole, start, yaw, dist, accuracy, rng, res) {
+  const [sx, sy] = start;
+  const { start: off } = launchFor(6, accuracy * 0.6, 0);
+  let dir = yaw + off;
+  const curl = -off * 0.9 / Math.max(60, dist);          // rad per yd: keeps going the way it started
+  const D = Math.max(20, dist) * 1.05, v0 = Math.sqrt(2 * 4.2 * D) * 1.0;   // constant drag, yd/s
+  const dec = v0 * v0 / (2 * D);
+  let x = sx, y = sy, v = v0, s = 0, budget = D;
+  const path = [[x, y, hole.heightAt(x, y)]];
+  // skips: short low hops over the first third
+  const hops = [];
+  for (let k = 0, a = 0, len = 9 + rng.uniform(0, 5), h = 0.55; k < 5 && a < D * 0.35; k++, a += len, len *= 0.72, h *= 0.6) hops.push([a, a + len, h]);
+  for (let i = 0; i < 4000 && v > 0.05; i++) {
+    const step = v * DT;
+    const ter = hole.terrainAt(x, y);
+    const drag = ter === ROUGH || ter === STRAW ? 1.15 : 1;
+    v = Math.max(0, v - dec * drag * DT);
+    dir += curl * step;
+    x += Math.sin(dir) * step; y += Math.cos(dir) * step; s += step;
+    let z = hole.inside(x, y) ? hole.heightAt(x, y) : -50;
+    for (const [a, b, h] of hops) if (s > a && s < b) { const t = (s - a) / (b - a); z += 4 * h * t * (1 - t); }
+    path.push([x, y, z]);
+    if (!hole.inside(x, y) || hole.terrainAt(x, y) === WATER) break;
+    if (hole.terrainAt(x, y) === SAND && s > 3) break;          // buries itself in the face of the bunker
+    // a tree trunk in the way: knocked back a few yards
+    let hit = false;
+    for (const ti of hole.treesNear(x, y)) {
+      const [tx, ty] = hole.trees[ti];
+      if (Math.hypot(x - tx, y - ty) < 0.6 && s > 4) { hit = true; break; }
+    }
+    if (hit) {
+      res.hitTree = true;
+      const back = Math.min(6, v * 0.25);
+      for (let k = 1; k <= 12; k++) { const t = k / 12; const bx = x - Math.sin(dir) * back * t, by = y - Math.cos(dir) * back * t; path.push([bx, by, hole.heightAt(bx, by)]); }
+      [x, y] = path[path.length - 1];
+      break;
+    }
+  }
+  res.path = path;
+  res.carry = 8;
+  if (checkHazard(hole, res, x, y, start)) { res.total = Math.hypot(x - sx, y - sy); return res; }
+  const [px, py] = hole.pin;
+  if (Math.hypot(x - px, y - py) < CUP_R * 2) { res.outcome = "holed"; res.end = hole.pin.slice(); path.push([px, py, hole.heightAt(px, py) - 0.1]); }
+  else res.end = [x, y];
+  res.total = Math.hypot(x - sx, y - sy);
+  res.lie = res.outcome === "holed" ? GREEN : hole.terrainAt(...res.end);
   return res;
 }
 

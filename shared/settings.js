@@ -70,7 +70,12 @@ export function holeOrder(settings, n) {
   return all;
 }
 
-export const DEFAULT_SETTINGS = { wind: "normal", greens: "medium", firmness: "medium", mulligans: "off", scoring: "stroke", tapins: "off", holes: "all", picked: [], tees: "back" };
+// Leon Mode: a double bogey or worse earns a penalty on the next tee - the ball has to be hit
+// with a Ping Beryllium Copper 5 iron, and it worm-burns along the ground for about 150 yds.
+export const LEON_MODE = { on: { label: "On" }, off: { label: "Off" } };
+export const LEON_CLUB = "Ping Beryllium Copper 5 iron";
+
+export const DEFAULT_SETTINGS = { wind: "normal", greens: "medium", firmness: "medium", mulligans: "off", scoring: "stroke", tapins: "off", holes: "all", picked: [], tees: "back", leon: "on" };
 
 export function cleanSettings(s = {}) {
   s = s || {};
@@ -82,6 +87,7 @@ export function cleanSettings(s = {}) {
            tapins: TAP_INS[s.tapins] ? String(s.tapins) : DEFAULT_SETTINGS.tapins,
            holes: HOLE_SETS[s.holes] ? s.holes : DEFAULT_SETTINGS.holes,
            tees: s.tees === "regular" ? "regular" : "back",
+           leon: s.leon === "off" ? "off" : "on",
            picked: [...new Set((Array.isArray(s.picked) ? s.picked : []).map(Number).filter(h => Number.isInteger(h) && h >= 1 && h <= 36))].sort((a, b) => a - b) };
 }
 export const describeSettings = (s, withMulligans = true) =>
@@ -90,6 +96,7 @@ export const describeSettings = (s, withMulligans = true) =>
   (s.scoring === "skins" ? " \u00B7 Skins game" : "") +
   (TAP_INS[s.tapins] && s.tapins !== "off" ? ` \u00B7 Tap-ins inside ${s.tapins} ft` : "") +
   (s.tees === "regular" ? " \u00B7 Regular tees" : "") +
+  (s.leon === "off" ? " \u00B7 No Leon Mode" : "") +
   (s.holes === "front" ? " \u00B7 Front 9" : s.holes === "back" ? " \u00B7 Back 9" :
    s.holes === "pick" && s.picked && s.picked.length ? ` \u00B7 Holes ${s.picked.join(", ")}` : "");
 

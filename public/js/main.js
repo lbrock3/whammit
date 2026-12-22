@@ -273,7 +273,7 @@ $("lobby-greens").innerHTML = Object.entries(GREEN_SPEEDS).map(([k, v]) =>
 $("lobby-firm").innerHTML = Object.entries(GREEN_FIRMNESS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
 function sendSettings() {
   const s = cleanSettings({ wind: $("lobby-wind").value, greens: $("lobby-greens").value, firmness: $("lobby-firm").value, mulligans: $("lobby-mull").value, scoring: $("lobby-scoring").value, tapins: $("lobby-tapins").value,
-                         tees: $("lobby-tees").value, holes: $("lobby-holes").value, picked: [...document.querySelectorAll("#lobby-pick input:checked")].map(b => +b.value) });
+                         tees: $("lobby-tees").value, leon: $("lobby-leon").value, holes: $("lobby-holes").value, picked: [...document.querySelectorAll("#lobby-pick input:checked")].map(b => +b.value) });
   localStorage.setItem("fw386-conditions", JSON.stringify(s));
   S.socket.emit("settings", s);
 }
@@ -287,6 +287,7 @@ $("lobby-scoring").onchange = sendSettings;
 $("lobby-tapins").innerHTML = Object.entries(TAP_INS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
 $("lobby-tapins").onchange = sendSettings;
 $("lobby-tees").onchange = sendSettings;
+$("lobby-leon").onchange = sendSettings;
 $("lobby-holes").innerHTML = Object.entries(HOLE_SETS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
 $("lobby-holes").onchange = () => {
   // picking starts with every hole ticked, so you untick the ones to skip
@@ -434,7 +435,7 @@ function showLobby(info) {
   const canSet = S.isHost && !tour;
   $("lobby-settings-wrap").classList.toggle("hidden", !canSet);
   $("lobby-course-wrap").classList.toggle("hidden", !canSet);
-  if (canSet) { $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-firm").value = conds.firmness; $("lobby-mull").value = conds.mulligans; $("lobby-scoring").value = conds.scoring; $("lobby-tapins").value = conds.tapins; $("lobby-holes").value = conds.holes; $("lobby-tees").value = conds.tees; }
+  if (canSet) { $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-firm").value = conds.firmness; $("lobby-mull").value = conds.mulligans; $("lobby-scoring").value = conds.scoring; $("lobby-tapins").value = conds.tapins; $("lobby-holes").value = conds.holes; $("lobby-tees").value = conds.tees; $("lobby-leon").value = conds.leon; }
   if (canSet) drawPick(conds, info.courseFile); else $("lobby-pick").classList.add("hidden");
   $("lobby-course-name").textContent = canSet ? (conds.mulligans !== "off" ? "Rounds with mulligans are just for fun. For an official card, play a tournament round." : "")
     : `Course: ${info.courseName} \u00B7 ${describeSettings(conds)}`;
@@ -590,6 +591,9 @@ function ballInfo(p) {
   return { bx, by, d: Math.hypot(px - bx, py - by), lie: h.terrainAt(bx, by), dh: h.heightAt(px, py) - h.heightAt(bx, by) };
 }
 
+// Leon Mode: this player's tee shot has to be the Ping Beryllium Copper 5 iron worm burner
+const LEON_IRON = CLUBS.findIndex(c => c[0] === "5 Iron");
+const leonNow = () => { const st = S.state; return !!(st && st.turn !== null && st.players[st.turn] && st.players[st.turn].leon); };
 function setupTurn(p) {
   S.shape = 0;
   S.traj = 0;
@@ -624,6 +628,13 @@ function setupTurn(p) {
         S.drivePlan = { yaw: plan.yaw, power: plan.power, club: S.club };
       }
     } catch (e) { console.warn(e); }
+  }
+  if (p.leon) {
+    // straight at the flag (or the corner), 150 yds out: that's as far as it's going
+    S.club = LEON_IRON; S.drivePlan = null; S.aimDist = 150;
+    const mine = S.myPids.has(p.id);
+    S.devBanner = [mine ? "LEON MODE  -  Double bogey or worse: tee off with the Ping Beryllium Copper 5 iron" : `LEON MODE for ${p.name}  -  Ping Beryllium Copper 5 iron off the tee`, 4.5];
+    if (mine) play("tick");
   }
   S.swing.reset();
   S.remoteAim = null; S.remoteClub = null; S.waitingShot = false; S.shotFired = false;
@@ -707,13 +718,13 @@ function finishAnim() {
   const name = S.state.players[m.pid].name;
   let text, lead = "";
   if (r.outcome === "holed") { play("cup"); text = `${name}: in the hole!  ${m.scoreMsg || ""}`; }
-  else if (r.outcome === "water") { play("splash"); text = `${name}: in the water - 1 stroke penalty`; }
+  else if (r.outcome === "water") { play("splash"); text = `${name}: ${m.leon ? "worm-burned it into the water" : "in the water"} - 1 stroke penalty`; }
   else if (r.outcome === "woods") { play("tree"); text = `${name}: lost in the woods - drop, 1 stroke penalty`; }
   else {
     // like Links' post-shot panel: in the air, then total
     const d = (y) => (y >= 20 ? `${Math.round(y)} yds` : `${Math.round(y * 3)} ft`);
     lead = LIE_PHRASE[r.lie] || m.lieName || "";
-    text = isPutter(m.club) ? `${d(r.total)}` : `${d(r.carry)} in the air, ${d(r.total)} total`;
+    text = isPutter(m.club) ? `${d(r.total)}` : m.leon ? `Worm burner, ${d(r.total)} along the ground` : `${d(r.carry)} in the air, ${d(r.total)} total`;
     if (r.hitTree) { lead = "Hit a tree! " + lead; play("tree"); }
     if (r.bounceOut) { lead = "Bounced out of the cup! " + lead; play("rattle"); }
     if (r.relief) lead = "Off the cart path: free drop. " + lead;
@@ -872,6 +883,7 @@ canvas.addEventListener("pointercancel", endDrag);
 
 function changeClub(d) {
   if (!myTurn() || S.swing.state !== "idle") return;
+  if (leonNow()) { S.notice = ["Leon Mode: it's the Ping Beryllium Copper 5 iron or nothing", 2.5]; return; }
   const wasPutt = isPutter(S.club);
   const has = !!S.state.players[S.state.turn].devastator;
   do { S.club = (S.club + d + CLUBS.length) % CLUBS.length; } while (S.club === DEVASTATOR && !has);
@@ -1060,7 +1072,7 @@ function clubMax(club = S.club, shape = S.shape) {
 function clampAim() { if (S.aimDist != null) S.aimDist = Math.min(S.aimDist, clubMax()); }
 function setShape(v) { if (myTurn() && S.swing.state === "idle") { S.shape = v === 2 && S.club < 4 ? 0 : v; clampAim(); sendAim(); play("tick"); } }
 function drawShapeButtons() {
-  if (!myTurn() || isPutter(S.club)) return;
+  if (!myTurn() || isPutter(S.club) || leonNow()) return;
   const idle = S.swing.state === "idle";
   SHAPES.filter(([v]) => v !== 2 || S.club >= 4).forEach(([v, label], i) =>
     button(label, SW - 216, 318 + i * 22, 56, 18, () => setShape(v), idle || (S.shape || 0) === v, (S.shape || 0) === v ? "gold" : "dark"));
@@ -1433,6 +1445,7 @@ function drawInfoStack() {
       : explode ? `Explosion shot, ${less}`
       : (SURFACE[lie] || SURFACE[0])[0] < 0.9 ? `Less spin: ${less}, runs out` : `About ${Math.round((1 - m) * 100)}% less distance`;
   }
+  if (leonNow()) effect = "Leon Mode: a worm burner, about 150 yds";
   text(lie !== null ? TERRAIN_NAMES[lie] : "-", x + 28, yLie + 4, WHITE, FONT(9.5));
   text(effect, x + 28, yLie + 15, SUB, FONT(7, false));
 
@@ -1510,7 +1523,7 @@ function drawGauge() {
   };
   tick(0, WHITE, 3, 9, 10);        // snap line
   tick(100, WHITE, 2, 8, 9);       // full power
-  const ideal = mine && sw.state !== "done" && S.showGuide ? idealPower() : null;
+  const ideal = mine && sw.state !== "done" && S.showGuide && !leonNow() ? idealPower() : null;
   if (ideal !== null) {               // power guide: cyan mark plus a little pointer outside the ring
     tick(ideal, "#5ad1ff", 3, 9, 12);
     const a = gA(ideal), ox = cx + Math.cos(a) * (r + 15), oy = cy + Math.sin(a) * (r + 15);
@@ -1521,13 +1534,15 @@ function drawGauge() {
   if (sw.state === "back" || sw.state === "down") tick(sw.pos, WHITE, 2, 13, 13);
   // centre: club, ball, numbers
   const dev = club === DEVASTATOR;
-  text(dev ? (devLevel() === 2 ? "DBL DEVASTATOR" : "DEVASTATOR") : isPutter(club) ? "PUTTER" : CLUBS[club][0].toUpperCase(), cx, cy - 25, dev ? "#ff6a4a" : WHITE, NUMF(dev ? (devLevel() === 2 ? 7.2 : 9) : 11), "center");
+  const leon = leonNow();
+  if (leon) { text("PING BeCu", cx, cy - 33, "#e8a25a", NUMF(8), "center"); text("5 IRON", cx, cy - 22, "#e8a25a", NUMF(10), "center"); }
+  else text(dev ? (devLevel() === 2 ? "DBL DEVASTATOR" : "DEVASTATOR") : isPutter(club) ? "PUTTER" : CLUBS[club][0].toUpperCase(), cx, cy - 25, dev ? "#ff6a4a" : WHITE, NUMF(dev ? (devLevel() === 2 ? 7.2 : 9) : 11), "center");
   ctx.fillStyle = WHITE; ctx.beginPath(); ctx.arc(cx - 9, cy + 6, 11, 0, 7); ctx.fill();
   ctx.fillStyle = "#d5dbe3";
   for (const [dx, dy] of [[-4, -3], [1, -5], [4, 1], [-2, 3], [3, 6]]) { ctx.beginPath(); ctx.arc(cx - 9 + dx, cy + 6 + dy, 1.2, 0, 7); ctx.fill(); }
   const shown = sw.state === "back" ? sw.pos : sw.power;
   text(shown !== null ? `${Math.round(shown)}%` : "", cx + 19, cy - 1, shown > 100 ? "#ff8a7a" : GOLD, NUMF(11), "center");
-  text(isPutter(club) ? `${CLUBS[club][0].split(" ")[0]} \u00B7 ${Math.round(putterReach(club, S.hole) * 3)} ft` : `${carryOf(club)} yds`, cx + 19, cy + 12, SUB, FONT(6.5, false), "center");
+  text(leon ? "~150 yds" : isPutter(club) ? `${CLUBS[club][0].split(" ")[0]} \u00B7 ${Math.round(putterReach(club, S.hole) * 3)} ft` : `${carryOf(club)} yds`, cx + 19, cy + 12, SUB, FONT(6.5, false), "center");
   if (sw.acc !== null) {
     const win = (DIFF[st.players[st.turn].difficulty] || DIFF.normal).window;
     const word = Math.abs(sw.acc) <= win ? "PERFECT" : sw.acc > 0 ? "HOOK" : "SLICE";

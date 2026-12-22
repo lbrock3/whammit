@@ -45,6 +45,10 @@ Then open http://localhost:3000. To test multiplayer by yourself, open a second 
 
 On a computer the buttons show their keys too: **Mulligan [U]** and **Keep shot [K]** after a shot, **Next hole [N]**, **Back to the clubhouse [Enter]** and **Close [Tab]** on the scorecard. A touch-screen laptop such as a Surface counts as a computer, and an iPad shows them as soon as you type on a keyboard.
 
+### Leon Mode
+
+Make a double bogey or worse (a pick-up counts) and Leon Mode kicks in on the next hole: you have to tee off with a **Ping Beryllium Copper 5 iron**, and it's a worm burner. The ball never gets more than a foot or two off the ground; it skips a few times and scuttles along the turf for **about 150 yards**, whatever the power. The timing of the snap still sends it left or right, rough and pine straw slow it down a little, a bunker or the water stops it, and a tree trunk in the way knocks it back. The club is locked for that shot (the gauge reads PING BeCu 5 IRON) and a red banner tells everyone. After the tee shot you play the hole as normal. The host can switch it off in the lobby (**Leon Mode: Off**); tournament rounds never use it.
+
 ### Auto save: closing the laptop mid-round
 
 Every round in progress is saved on the server after each shot (in `DATA_DIR/saves`, next to the tournament leaderboards). Close the laptop, the browser or the tab halfway round and nothing is lost:
