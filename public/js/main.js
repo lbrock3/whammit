@@ -15,7 +15,15 @@ import { openBuilder } from "./builder.js";
 const voice = new Voice();
 window.__voiceRef = voice;   // for debugging
 
-const SW = 640, SH = 480, VH = 480;   // the course view fills the whole screen
+// The screen is SH = 480 game pixels tall; its width follows the window ("Screen: full"), from
+// 4:3 (640) out to 2:1 (960), so the course view fills a widescreen monitor or phone.  The camera
+// keeps its focal length, so a wider screen simply sees more to each side.  "Screen: 4:3" keeps
+// the original Links 386 picture.
+let SW = 640;
+const SH = 480, VH = 480;
+let WIDE = localStorage.getItem("fw386-wide") !== "0";
+const GAUGE = { cx: SW - 84, cy: 380, R: 72, r: 49, t: 11 };   // cx follows the screen width
+
 const WHITE = "#fff";
 const PCOL = ["#ffffff", "#ffdc28", "#5ac8ff", "#ff7878", "#be8cff", "#78ffa0", "#ffaa50", "#ff8cdc"];
 const FONT = (px, bold = true) => `${bold ? 600 : 400} ${px}px Inter, "Segoe UI", Verdana, sans-serif`;
@@ -101,7 +109,27 @@ window.__fairway = S;   // handy for debugging in the browser console
 // sized from it so the whole 4:3 picture fits in landscape.
 function fitStage() {
   const h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+  const w = (window.visualViewport && window.visualViewport.width) || window.innerWidth;
   document.documentElement.style.setProperty("--app-h", `${Math.round(h)}px`);
+  const sw = WIDE ? Math.max(640, Math.min(960, Math.round(SH * w / Math.max(1, h) / 8) * 8)) : 640;
+  document.documentElement.style.setProperty("--ar", `${sw} / ${SH}`);
+  document.documentElement.style.setProperty("--arn", `${sw / SH}`);
+  if (sw !== SW) setScreenWidth(sw);
+}
+let fitTimer = 0;
+function setScreenWidth(sw) {
+  SW = sw;
+  canvas.width = SW * 2; canvas.height = SH * 2;
+  ctx.setTransform(2, 0, 0, 2, 0, 0);
+  GAUGE.cx = SW - 84;
+  for (const k of Object.keys(renderers)) delete renderers[k];   // renderers are sized to the screen
+  useGraphics(GFX);
+  S.menuBg = null; S.overhead = null;
+  clearTimeout(fitTimer);           // re-draw the course view once the window stops changing
+  fitTimer = setTimeout(() => {
+    if (S.mode === "title" || S.mode === "lobby") loadMenuBackground();
+    else if (S.view && S.state && S.state.turn !== null && !S.anim) renderView();
+  }, 120);
 }
 fitStage();
 window.addEventListener("resize", fitStage);
@@ -976,11 +1004,11 @@ function drawShapeButtons() {
   if (!myTurn() || isPutter(S.club)) return;
   const idle = S.swing.state === "idle";
   SHAPES.filter(([v]) => v !== 2 || S.club >= 4).forEach(([v, label], i) =>
-    button(label, 424, 318 + i * 22, 56, 18, () => setShape(v), idle || (S.shape || 0) === v, (S.shape || 0) === v ? "gold" : "dark"));
+    button(label, SW - 216, 318 + i * 22, 56, 18, () => setShape(v), idle || (S.shape || 0) === v, (S.shape || 0) === v ? "gold" : "dark"));
   // trajectory: high / normal / low (not for chips)
   if (S.shape === 2 && S.club >= 4) return;
   [[1, "High"], [0, "Normal"], [-1, "Low"]].forEach(([v, label], i) =>
-    button(label, 364, 318 + i * 22, 56, 18, () => setTraj(v), idle || (S.traj || 0) === v, (S.traj || 0) === v ? "gold" : "dark"));
+    button(label, SW - 276, 318 + i * 22, 56, 18, () => setTraj(v), idle || (S.traj || 0) === v, (S.traj || 0) === v ? "gold" : "dark"));
 }
 function setTraj(v) { if (myTurn() && S.swing.state === "idle") { S.traj = v; clampAim(); sendAim(); play("tick"); } }
 function fireShot() {
@@ -1346,7 +1374,7 @@ function drawContourLegend() {
 }
 
 // ---- bottom right: Links-style ring swing gauge
-const GAUGE = { cx: 556, cy: 380, R: 72, r: 49, t: 11 };
+// (GAUGE, the swing ring, is defined up top: its x follows the screen width)
 const gA = (pct) => (90 + pct * 2.4) * Math.PI / 180;   // 0% at the bottom, clockwise, 100% at ~2 o'clock
 
 function drawGauge() {
@@ -1474,7 +1502,7 @@ function drawBottomButtons() {
     labels.unshift([left === Infinity ? "Mulligan" : `Mulligan (${left})`, takeMulligan, "gold"]);
   }
   const bw = labels.length > 4 ? 50 : 52, gap = 5, total = labels.length * bw + (labels.length - 1) * gap;
-  let x = 318 - total / 2;
+  let x = SW / 2 - 2 - total / 2;
   for (const [l, fn, kind] of labels) { button(l, x, SH - 30, bw, 20, fn, true, kind); x += bw + gap; }
 }
 
@@ -1517,7 +1545,7 @@ function drawChatAndVoice() {
 
 // ---- menu popup
 function drawMenu() {
-  const w = 220, h = 374, x = (SW - w) / 2, y = 50;
+  const w = 220, h = 400, x = (SW - w) / 2, y = 44;
   rrect(x, y, w, h, 4, "rgba(9,18,30,0.95)");
   ctx.fillStyle = GOLD; ctx.fillRect(x, y, w, 3);
   text("MENU", x + 12, y + 12, GOLD, FONT(8));
@@ -1532,6 +1560,7 @@ function drawMenu() {
     [`Green grid: ${S.showGrid ? "on" : "off"}  (G)`, toggleGrid],
     [`Grid style: ${S.gridStyle === "links" ? "Links 386 lines" : "height colours"}`, toggleGridStyle],
     [`Graphics: ${GFX === "classic" ? "classic 386" : "enhanced"}`, toggleGraphics],
+    [`Screen: ${WIDE ? "full width" : "4:3 (Links 386)"}`, toggleWide],
     [`Chat: ${S.chatStyle === "fade" ? "fading lines" : "text box window"}`, () => setChatStyle(S.chatStyle === "fade" ? "window" : "fade")],
     [`Swing: ${S.swingStyle === "links" ? "hold and release (Links 386)" : "three clicks"}`, () => setSwingStyle(S.swingStyle === "links" ? "three" : "links"), S.swing.state === "idle"],
     [`Power guide on the gauge: ${S.showGuide ? "on" : "off"}`, () => { S.showGuide = !S.showGuide; localStorage.setItem("fw386-guide", S.showGuide ? "1" : "0"); }, true],
@@ -1546,6 +1575,11 @@ function toggleGraphics() {
   useGraphics(GFX);
   S.menuBg = null;
   if (S.view && S.state && S.state.turn !== null) renderView();
+}
+function toggleWide() {
+  WIDE = !WIDE;
+  localStorage.setItem("fw386-wide", WIDE ? "1" : "0");
+  fitStage();
 }
 function toggleBigMap() {
   S.bigMap = !S.bigMap;

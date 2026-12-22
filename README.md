@@ -58,6 +58,8 @@ The 3D view is drawn the way Links drew it: one still picture for each shot, red
 
 **Menu → Graphics** switches to the **classic 386** look, the chunky 640×480 style of the original, and back. Each player picks their own, and the game remembers the choice.
 
+**Full screen:** the game picture widens to fit the window, from 4:3 out to 2:1, so a widescreen monitor or a phone held sideways is filled edge to edge with no black bars. The camera keeps its zoom, so a wider screen shows more of the course to each side, and the swing gauge and buttons stay at the edges. **Menu → Screen** switches back to the original 4:3 Links 386 picture, and the game remembers the choice.
+
 ### The swing
 
 1. **First click** starts the backswing.
@@ -294,7 +296,7 @@ MIT. Imported course data credits OpenStreetMap contributors (ODbL) and USGS 3DE
 
 **Caching:** GoDaddy's Cloudflare front makes browsers keep `.js` and `.css` files for a month. So the server serves every script and the style sheet under `/v/<build>/...` (the build id is a hash of the code, and an import map in the page routes `/js/...` and `/shared/...` imports there). Each release gets new addresses and browsers load it straight away; only the page itself is never cached.
 
-**Phones and iPads:** the menus sit outside the 4:3 game picture, so on a narrow screen they fill it and scroll. In portrait the game shows a "turn sideways" hint. On touch screens the hints name the gauge instead of keys, the canvas blocks page zoom/scroll and the iOS long-press menu so a held swing isn't interrupted, and a cancelled touch counts as letting go.
+**Phones and iPads:** the menus sit outside the game picture, so on a narrow screen they fill it and scroll. In portrait the game shows a "turn sideways" hint. On touch screens the hints name the gauge instead of keys, the canvas blocks page zoom/scroll and the iOS long-press menu so a held swing isn't interrupted, and a cancelled touch counts as letting go.
 
 **iPhone landscape:** Safari's toolbars cover part of the window that `100vh` reports, which cut off the top and bottom of the game. The stage is now sized from the height you can actually see (`visualViewport`), and kept clear of the notch with the safe-area insets. For no toolbars at all, use Safari's Share > **Add to Home Screen** and open the game from its icon.
 
