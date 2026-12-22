@@ -6,8 +6,8 @@
 import { RES } from "/shared/course.js";
 
 const SUN = (() => { const v = [-0.45, -0.55, 0.7]; const n = Math.hypot(...v); return v.map(x => x / n); })();
-const KIND = { lawn: 0, asphalt: 1, deck: 2, pool: 3, building: 4 };
-const GROUND = [[66, 122, 48], [70, 72, 76], [190, 178, 154], [72, 156, 196], [120, 112, 100]];
+const KIND = { lawn: 0, asphalt: 1, deck: 2, pool: 3, building: 4, putting: 5 };
+const GROUND = [[66, 122, 48], [70, 72, 76], [190, 178, 154], [72, 156, 196], [120, 112, 100], [86, 152, 62]];
 const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
 
@@ -64,7 +64,8 @@ export function sceneryGround(S, px, py, h) {
     if (edge < 4 && hash(Math.floor(px / 3), Math.floor(py / 3)) > edge / 4) return null;
     let [R, G, B] = GROUND[k];
     const n = 0.92 + 0.16 * hash(Math.floor(px * 2), Math.floor(py * 2));
-    if (k === KIND.lawn) { const m = 0.9 + 0.2 * hash(Math.floor(px / 4), Math.floor(py / 4)); R *= m * n; G *= m * n; B *= m * n; }
+    if (k === KIND.putting) { const m = 0.97 + 0.05 * hash(Math.floor(px * 3), Math.floor(py * 3)); R *= m; G *= m; B *= m; }
+    else if (k === KIND.lawn) { const m = 0.9 + 0.2 * hash(Math.floor(px / 4), Math.floor(py / 4)); R *= m * n; G *= m * n; B *= m * n; }
     else if (k === KIND.asphalt) {
       // parking bays and the odd parked car
       const bay = ((px * 0.37 + py * 0.93) % 2.9 + 2.9) % 2.9 < 0.12;
@@ -152,8 +153,13 @@ function bridgeFaces(b, faces) {
 function buildFaces(sc) {
   const faces = [], z0 = sc.z - 0.6;
   for (const b of sc.bridges || []) bridgeFaces(b, faces);
+  for (const p of sc.props || []) propFaces(p, faces);
   for (const b of sc.buildings || []) {
-    const poly = b.poly, ccw = area(poly) > 0, top = z0 + 0.6 + b.eave, wallTop = top + (b.roof === "flat" ? (b.parapet || 0) : 0);
+    const poly = b.poly, ccw = area(poly) > 0, bz = z0 + (b.base || 0), top = bz + 0.6 + b.eave, wallTop = top + (b.roof === "flat" ? (b.parapet || 0) : 0);
+    if (b.open) {
+      // an open structure (a porch, a portico): white posts at the corners carry the roof
+      for (const q of poly) hexa(post(q[0], q[1], b.post || 0.35, bz + 0.6, top), b.postColor || [238, 238, 232], faces);
+    } else {
     // walls, with the distance along the wall (u) and the height (v) for the windows
     let u = 0;
     for (let i = 0; i < poly.length; i++) {
@@ -161,11 +167,34 @@ function buildFaces(sc) {
       if (len < 0.2) continue;
       const ex = (q[0] - p[0]) / len, ey = (q[1] - p[1]) / len, n = ccw ? [ey, -ex, 0] : [-ey, ex, 0];
       faces.push({ kind: "wall", color: b.wall, n, storeys: b.storeys || 1, eave: b.eave, texture: b.texture, shutters: b.shutters,
-        pts: [[p[0], p[1], z0, u, 0], [q[0], q[1], z0, u + len, 0], [q[0], q[1], wallTop, u + len, wallTop - z0], [p[0], p[1], wallTop, u, wallTop - z0]] });
+        pts: [[p[0], p[1], bz, u, 0], [q[0], q[1], bz, u + len, 0], [q[0], q[1], wallTop, u + len, wallTop - bz], [p[0], p[1], wallTop, u, wallTop - bz]] });
       u += len;
     }
+    }
     let roofTop = top;
-    if (b.roof === "hip" || b.roof === "mansard") {
+    if (b.roof === "gable" && poly.length === 4) {
+      // a ridge along the longer pair of sides, two slopes, and the triangular gable ends
+      // (white pediments, like the clubhouse portico)
+      let [A, B, C, D] = poly;
+      if (Math.hypot(B[0] - A[0], B[1] - A[1]) < Math.hypot(C[0] - B[0], C[1] - B[1])) [A, B, C, D] = [B, C, D, A];
+      const rz = top + b.ridge, M1 = [(A[0] + D[0]) / 2, (A[1] + D[1]) / 2], M2 = [(B[0] + C[0]) / 2, (B[1] + C[1]) / 2];
+      roofTop = rz;
+      const slope = (p, q, m2, m1) => {
+        const v1 = [q[0] - p[0], q[1] - p[1], 0], v2 = [m1[0] - p[0], m1[1] - p[1], rz - top];
+        let n = [v1[1] * v2[2] - v1[2] * v2[1], v1[2] * v2[0] - v1[0] * v2[2], v1[0] * v2[1] - v1[1] * v2[0]];
+        if (n[2] < 0) n = n.map(x => -x);
+        const l = Math.hypot(...n);
+        faces.push({ kind: "roof", color: b.roofColor, n: n.map(x => x / l), pts: [[p[0], p[1], top], [q[0], q[1], top], [m2[0], m2[1], rz], [m1[0], m1[1], rz]] });
+      };
+      slope(A, B, M2, M1); slope(D, C, M2, M1);
+      const ctr = poly.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]);
+      for (const [p, q, m] of [[A, D, M1], [B, C, M2]]) {
+        const ex = q[0] - p[0], ey = q[1] - p[1], l = Math.hypot(ex, ey);
+        let n = [ey / l, -ex / l, 0];
+        if ((m[0] - ctr[0]) * n[0] + (m[1] - ctr[1]) * n[1] < 0) n = n.map(x => -x);
+        faces.push({ kind: "box", color: b.gableColor || b.wall || [236, 236, 230], n, pts: [[p[0], p[1], top], [q[0], q[1], top], [m[0], m[1], rz]] });
+      }
+    } else if (b.roof === "hip" || b.roof === "mansard") {
       // hipped: each eave slopes up to a small copy of the outline at the ridge; mansard: a
       // band of sloped roof round the edge up to a flat roof (b.inset in from the walls)
       const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length, cy = poly.reduce((a, p) => a + p[1], 0) / poly.length;
@@ -199,6 +228,48 @@ function buildFaces(sc) {
     }
   }
   return faces;
+}
+
+// ---- small solid pieces: a box from 8 corners (bottom 4 then top 4, counter-clockwise)
+function hexa(c, color, faces) {
+  const ctr = c.reduce((a, p) => [a[0] + p[0] / 8, a[1] + p[1] / 8, a[2] + p[2] / 8], [0, 0, 0]);
+  for (const ix of [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]) {
+    const q = ix.map(i => c[i]);
+    const v1 = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]], v2 = [q[3][0] - q[0][0], q[3][1] - q[0][1], q[3][2] - q[0][2]];
+    let n = [v1[1] * v2[2] - v1[2] * v2[1], v1[2] * v2[0] - v1[0] * v2[2], v1[0] * v2[1] - v1[1] * v2[0]];
+    const l = Math.hypot(...n) || 1; n = n.map(x => x / l);
+    const m = q.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4, a[2] + p[2] / 4], [0, 0, 0]);
+    if ((m[0] - ctr[0]) * n[0] + (m[1] - ctr[1]) * n[1] + (m[2] - ctr[2]) * n[2] < 0) n = n.map(x => -x);
+    faces.push({ kind: "box", color, n, pts: q });
+  }
+}
+function post(x, y, w, z0, z1) {
+  const h = w / 2;
+  return [[x - h, y - h, z0], [x + h, y - h, z0], [x + h, y + h, z0], [x - h, y + h, z0], [x - h, y - h, z1], [x + h, y - h, z1], [x + h, y + h, z1], [x - h, y + h, z1]];
+}
+// props: { type: "chairs", at: [x, y], z, face: [dx, dy] (the way they look), n, gap, color }
+// Adirondack chairs: a low seat sloping back, wide flat arms and a tall slanted back
+function propFaces(p, faces) {
+  if (p.type !== "chairs") return;
+  const fl = Math.hypot(...p.face) || 1, fx = p.face[0] / fl, fy = p.face[1] / fl;   // forward
+  const sx = fy, sy = -fx;                                                            // to the chair's right
+  const col = p.color || [244, 244, 240], n = p.n || 4, gap = p.gap || 1.3;
+  for (let k = 0; k < n; k++) {
+    const off = (k - (n - 1) / 2) * gap;
+    const cx = p.at[0] + sx * off, cy = p.at[1] + sy * off, z = p.z;
+    // a point in the chair's own frame: a across (right +), b forward, h up (yards)
+    const P = (a, b, h) => [cx + sx * a + fx * b, cy + sy * a + fy * b, z + h];
+    const slab = (a0, a1, b0, b1, h0, h1, back = 0) => [P(a0, b0, h0), P(a1, b0, h0), P(a1, b1, h0), P(a0, b1, h0),
+      P(a0, b0 - back, h1), P(a1, b0 - back, h1), P(a1, b1 - back, h1), P(a0, b1 - back, h1)];
+    hexa([P(-0.36, -0.3, 0.22), P(0.36, -0.3, 0.22), P(0.36, 0.42, 0.36), P(-0.36, 0.42, 0.36),
+          P(-0.36, -0.3, 0.3), P(0.36, -0.3, 0.3), P(0.36, 0.42, 0.44), P(-0.36, 0.42, 0.44)], col, faces);   // seat
+    hexa(slab(-0.38, 0.38, -0.36, -0.28, 0.26, 1.15, 0.32), col, faces);                                  // slanted back
+    for (const s of [-1, 1]) {
+      hexa(slab(s * 0.42 - 0.08, s * 0.42 + 0.08, -0.2, 0.55, 0.62, 0.66), col, faces);                    // wide arm
+      hexa(slab(s * 0.42 - 0.04, s * 0.42 + 0.04, 0.42, 0.5, 0, 0.62), col, faces);                        // front leg
+      hexa(slab(s * 0.42 - 0.04, s * 0.42 + 0.04, -0.3, -0.22, 0, 0.62), col, faces);                      // back leg
+    }
+  }
 }
 
 // draws the buildings into r.rgba / r.zbuf (same camera model as the terrain);
