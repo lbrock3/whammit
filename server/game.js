@@ -245,6 +245,32 @@ export class Game {
     return true;
   }
 
+  // ---- auto save: everything needed to carry on the round after the server restarts
+  toSave() {
+    return { phase: this.phase, holeIdx: this.holeIdx, pos: this.pos, order: this.order, turn: this.turn,
+             wind: this.wind, windMph: this.windMph, settings: this.settings, honors: this.honors,
+             condSeed: this.condSeed, lastShot: this.lastShot, pin: this.course ? this.hole.pin : null,
+             players: this.players.map(p => ({ ...p })) };
+  }
+  async restore(d, courseSpec, courseFile) {
+    this.settings = cleanSettings(d.settings);
+    this.course = new Course(courseSpec, { colors: false });
+    await this.course.prepare();
+    for (const h of this.course.holeSpecs) if (h.height_u16_z) { h.height_u16_z = h.terrain_u8_z = "loaded"; }
+    this.courseFile = courseFile;
+    this.order = d.order; this.pos = d.pos; this.holeIdx = d.holeIdx;
+    this.condSeed = d.condSeed ?? null;
+    // the hole as it was set up: tees, pin, green speed and firmness
+    this.course.forget(this.holeIdx);
+    const h = useTees(this.hole, this.settings.tees);
+    h.pin = d.pin || h.pins[0];
+    h.greenMu = GREEN_SPEEDS[this.settings.greens].mu;
+    h.greenGive = GREEN_FIRMNESS[this.settings.firmness].give;
+    this.phase = d.phase; this.turn = d.turn; this.wind = d.wind; this.windMph = d.windMph;
+    this.honors = d.honors; this.lastShot = d.lastShot || null;
+    this.players = d.players.map(p => ({ ...p, connected: false }));
+  }
+
   snapshot() {
     const h = this.course ? this.hole : null;
     return {

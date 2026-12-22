@@ -17,7 +17,8 @@ const PORT = Number(process.env.PORT) || 3000;
 const COURSE_DIR = path.join(ROOT, "courses");
 const AWAY_PICKUP_MS = 60_000;      // an absent player's turn is skipped after this
 const LOBBY_GRACE_MS = 30_000;      // time to come back after a refresh in the lobby
-const ROOM_IDLE_MS = 30 * 60_000;   // empty rooms are deleted after this
+const ROOM_IDLE_MS = 30 * 60_000;   // empty rooms leave memory after this (rounds in progress stay saved)
+const SAVE_DAYS = 14;               // a saved round can be resumed for this long after its last shot
 // Tournament leaderboards are saved here.  On GoDaddy, point DATA_DIR at a folder
 // outside the app so a new deploy doesn't replace it.
 const TOURS = new Tournaments(process.env.DATA_DIR || path.join(ROOT, "data"));
@@ -313,11 +314,64 @@ const server = http.createServer((req, res) => {
 
 const io = new Server(server, { maxHttpBufferSize: 1e6, pingInterval: 20000, pingTimeout: 25000 });
 const rooms = new Map();
+
+// ---- auto save.  Every round in progress is written to DATA_DIR/saves/<code>.json after each
+// change, so a player whose computer went to sleep (or a server restart) loses nothing: the
+// room is read back from its save when they come back, and they carry on where they were.
+const SAVE_DIR = path.join(process.env.DATA_DIR || path.join(ROOT, "data"), "saves");
+fs.mkdirSync(SAVE_DIR, { recursive: true });
+const savePath = (code) => path.join(SAVE_DIR, `${String(code).replace(/[^A-Z0-9-]/gi, "")}.json`);
+function saveRoom(room) {
+  if (!room.game.course || room.game.phase === "lobby") return;
+  clearTimeout(room.saveTimer);
+  room.saveTimer = setTimeout(() => {
+    const data = { code: room.code, host: room.host, courseFile: room.courseFile, settings: room.settings,
+                   tournament: room.tournament, chat: room.chat.slice(-40), savedAt: Date.now(),
+                   clients: [...room.clients].map(([id, c]) => [id, { token: c.token }]), game: room.game.toSave() };
+    const f = savePath(room.code), tmp = f + ".tmp";
+    fs.writeFile(tmp, JSON.stringify(data), (err) => {
+      if (err) return console.log(`Could not save game ${room.code}: ${err.message}`);
+      fs.rename(tmp, f, () => {});
+    });
+  }, 400);
+}
+function dropSave(code) { fs.rm(savePath(code), { force: true }, () => {}); }
+const loading = new Map();   // code -> the promise of a room being read back
+async function loadRoom(code) {
+  if (rooms.has(code)) return rooms.get(code);
+  if (loading.has(code)) return loading.get(code);
+  const job = (async () => {
+    let d;
+    try { d = JSON.parse(fs.readFileSync(savePath(code), "utf8")); } catch { return null; }
+    if (Date.now() - d.savedAt > SAVE_DAYS * 86400_000 || !safeCourse(d.courseFile)) { dropSave(code); return null; }
+    const room = { code, game: new Game(), clients: new Map(d.clients.map(([id, c]) => [id, { token: c.token, socketId: null, connected: false }])),
+                   host: d.host, chat: d.chat || [], voice: new Map(), courseFile: d.courseFile, settings: cleanSettings(d.settings),
+                   tournament: d.tournament || null, emptySince: Date.now() };
+    try {
+      await room.game.restore(d.game, JSON.parse(fs.readFileSync(coursePath(d.courseFile), "utf8")), d.courseFile);
+    } catch (e) { console.log(`Could not restore game ${code}: ${e.message}`); return null; }
+    if (rooms.has(code)) return rooms.get(code);
+    rooms.set(code, room);
+    console.log(`Game ${code} resumed from its save`);
+    return room;
+  })();
+  loading.set(code, job);
+  try { return await job; } finally { loading.delete(code); }
+}
+// old saves are cleared out once a day
+function sweepSaves() {
+  for (const f of fs.readdirSync(SAVE_DIR)) {
+    const full = path.join(SAVE_DIR, f);
+    try { if (Date.now() - fs.statSync(full).mtimeMs > SAVE_DAYS * 86400_000) fs.rmSync(full, { force: true }); } catch { /* fine */ }
+  }
+}
+sweepSaves();
+setInterval(sweepSaves, 86400_000).unref();
 // game codes: four digits, 1000-9999 (easy to read out and type on a phone)
 function newCode() {
   for (let i = 0; i < 20000; i++) {
     const code = String(crypto.randomInt(1000, 10000));
-    if (!rooms.has(code)) return code;
+    if (!rooms.has(code) && !fs.existsSync(savePath(code))) return code;
   }
   throw new Error("no free game codes");
 }
@@ -336,6 +390,7 @@ function broadcastState(room) {
   syncTournament(room);
   io.to(room.code).emit("state", { ...room.game.snapshot(), tournament: tourInfo(room) });
   scheduleAwayCheck(room);
+  saveRoom(room);
 }
 
 // ---- tournaments
@@ -361,9 +416,11 @@ function scheduleAwayCheck(room) {
   const g = room.game;
   if (g.phase !== "playing" || g.turn === null) return;
   const p = g.players[g.turn];
-  if (p.connected) return;
+  // nobody else is here to wait for them (everyone's computer is asleep): leave the round as it is
+  const othersHere = () => g.players.some(q => q.connected && q.client !== p.client);
+  if (p.connected || !othersHere()) return;
   room.awayTimer = setTimeout(() => {
-    if (g.phase === "playing" && g.turn === p.id && !p.connected) {
+    if (g.phase === "playing" && g.turn === p.id && !p.connected && othersHere()) {
       g.pickUp(p.id);
       io.to(room.code).emit("notice", `${p.name} is away and picks up this hole`);
       broadcastState(room);
@@ -446,8 +503,8 @@ io.on("connection", (socket) => {
     broadcastLobby(room);
   });
 
-  socket.on("rejoin", ({ code, clientId, token } = {}, ack = () => {}) => {
-    const room = rooms.get(normCode(code));
+  socket.on("rejoin", async ({ code, clientId, token } = {}, ack = () => {}) => {
+    const room = rooms.get(normCode(code)) || await loadRoom(normCode(code));
     const c = room && room.clients.get(clientId);
     if (!c || c.token !== token) return ack({ ok: false });
     attach(socket, room, clientId);
@@ -634,7 +691,10 @@ setInterval(() => {
   const now = Date.now();
   for (const [code, room] of rooms) if (room.emptySince && now - room.emptySince > ROOM_IDLE_MS) {
     // an unfinished tournament round left alone: did not finish
-    if (room.tournament && room.game.phase !== "round_done") syncTournament(room, "dnf");
+    // an unfinished tournament round left alone: did not finish.  Any other round still in
+    // progress stays saved on disk, to be read back when someone returns
+    if (room.tournament && room.game.phase !== "round_done") { syncTournament(room, "dnf"); dropSave(code); }
+    else if (room.game.phase === "round_done" || room.game.phase === "lobby") dropSave(code);
     rooms.delete(code);
   }
 }, 60_000).unref();

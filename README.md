@@ -45,6 +45,16 @@ Then open http://localhost:3000. To test multiplayer by yourself, open a second 
 
 On a computer the buttons show their keys too: **Mulligan [U]** and **Keep shot [K]** after a shot, **Next hole [N]**, **Back to the clubhouse [Enter]** and **Close [Tab]** on the scorecard. A touch-screen laptop such as a Surface counts as a computer, and an iPad shows them as soon as you type on a keyboard.
 
+### Auto save: closing the laptop mid-round
+
+Every round in progress is saved on the server after each shot (in `DATA_DIR/saves`, next to the tournament leaderboards). Close the laptop, the browser or the tab halfway round and nothing is lost:
+
+- **Same tab, computer woke up:** the game reconnects by itself and carries on from the same shot.
+- **Browser or tab closed:** open the site again and the title screen shows **Resume your round** (with the course, the hole and how long ago), which puts you back on the same shot with the same scorecard.
+- **The server restarted** (GoDaddy recycles idle apps): the round is read back from its save when you return.
+
+A player who is away isn't made to pick up the hole while nobody else is waiting; in a game with friends still playing, an absent player's turn is still skipped after a minute so the others can carry on. Saved rounds can be resumed for 14 days. Tournament rounds keep their rule: one left alone for 30 minutes is marked DNF.
+
 ### The screen
 
 The look borrows from TV golf broadcasts and Links 2001:

@@ -145,7 +145,7 @@ function connect() {
   sock.on("connect", () => {
     if (S.session) {
       sock.emit("rejoin", S.session, (r) => {
-        if (!r.ok) { S.session = null; sessionStorage.removeItem("fw386"); toTitle("That game has ended."); }
+        if (!r.ok) { S.session = null; sessionStorage.removeItem("fw386"); localStorage.removeItem("fw386-resume"); toTitle("That game has ended."); }
         else { S.myPids = new Set(r.players); S.isHost = r.host; }
       });
     }
@@ -160,7 +160,7 @@ function connect() {
     play("tick");
   });
   sock.on("lobby", (info) => showLobby(info));
-  sock.on("state", (st) => { S.pending.push({ t: "state", st }); if (S.mode !== "play") enterPlay(); });
+  sock.on("state", (st) => { S.pending.push({ t: "state", st }); noteResume(st); if (S.mode !== "play") enterPlay(); });
   sock.on("shot", (m) => S.pending.push({ t: "shot", m }));
   sock.on("aim", (m) => {
     if (!S.state || m.pid !== S.state.turn) return;
@@ -174,6 +174,47 @@ function connect() {
   return sock;
 }
 
+// Auto save: the round goes on on the server (it's saved there after every shot), and this
+// device remembers its seat, so closing the laptop, the browser or the tab mid-round is fine:
+// the title screen offers "Resume your round" and play carries on from the same shot.
+function noteResume(st) {
+  if (!S.session) return;
+  if (st.phase === "round_done") { localStorage.removeItem("fw386-resume"); return; }
+  const mine = st.players.filter(p => S.myPids.has(p.id)).map(p => p.name);
+  const hole = (st.holes || []).indexOf(st.hole);
+  try {
+    localStorage.setItem("fw386-resume", JSON.stringify({ session: S.session, at: Date.now(), course: st.courseName,
+      hole: hole >= 0 ? hole + 1 : null, holes: (st.holes || []).length, names: mine }));
+  } catch { /* storage full or off: fine */ }
+}
+function resumeInfo() {
+  try {
+    const r = JSON.parse(localStorage.getItem("fw386-resume") || "null");
+    if (r && r.session && Date.now() - r.at < 14 * 86400_000) return r;
+  } catch { /* fine */ }
+  return null;
+}
+function showResume() {
+  const r = resumeInfo(), b = $("btn-resume");
+  if (!b) return;
+  if (!r) { b.classList.add("hidden"); return; }
+  const ago = Date.now() - r.at, mins = Math.round(ago / 60000);
+  const when = mins < 2 ? "just now" : mins < 60 ? `${mins} min ago` : mins < 1440 ? `${Math.round(mins / 60)} h ago` : `${Math.round(mins / 1440)} days ago`;
+  b.textContent = `Resume your round  ·  ${r.course || "your course"}${r.hole ? `, hole ${r.hole} of ${r.holes}` : ""}  ·  ${when}`;
+  b.classList.remove("hidden");
+}
+function resumeRound() {
+  const r = resumeInfo();
+  if (!r) return showResume();
+  S.session = r.session;
+  sessionStorage.setItem("fw386", JSON.stringify(S.session));
+  $("title-msg").textContent = "Resuming your round...";
+  if (S.socket && S.socket.connected) S.socket.emit("rejoin", S.session, (x) => {
+    if (!x.ok) { S.session = null; sessionStorage.removeItem("fw386"); localStorage.removeItem("fw386-resume"); showResume(); $("title-msg").textContent = "That round can't be resumed any more."; }
+    else { S.myPids = new Set(x.players); S.isHost = x.host; }
+  });
+  else connect();
+}
 function saveSession(r) {
   S.session = { code: r.code, clientId: r.clientId, token: r.token };
   sessionStorage.setItem("fw386", JSON.stringify(S.session));
@@ -277,6 +318,7 @@ function leaveGame() {
   if (S.socket) { S.socket.emit("leave"); S.socket.disconnect(); S.socket = null; }
   S.session = null;
   sessionStorage.removeItem("fw386");
+  localStorage.removeItem("fw386-resume");
   const u = new URL(location.href); u.searchParams.delete("room"); history.replaceState(null, "", u);
   toTitle("");
 }
@@ -292,6 +334,7 @@ function toTitle(msg) {
   $("screen-tour").classList.add("hidden");
   $("screen-builder").classList.add("hidden");
   $("title-msg").textContent = msg || "";
+  showResume();
 }
 
 // ------------------------------------------------------------ chat + voice
@@ -469,6 +512,8 @@ async function initTitle() {
   await refreshCourses();
   loadMenuBackground();
   const saved = sessionStorage.getItem("fw386");
+  $("btn-resume").onclick = resumeRound;
+  showResume();
   if (saved) { S.session = JSON.parse(saved); connect(); }
   else if (params.get("tour")) openTour(params.get("tour"));
 }
@@ -511,7 +556,7 @@ async function applyState(st) {
     S.overhead = null;
     S.showCard = false;
     const h = S.hole;
-    S.banner = [`Hole ${h.number}  -  ${h.name}  -  Par ${h.par}, ${h.yardage} yds`, 3.0, false];
+    S.banner = [`Hole ${h.number}  -  ${h.name ? h.name + "  -  " : ""}Par ${h.par}, ${h.yardage} yds`, 3.0, false];
     if (st.hole === 0 && st.tournament) S.notice = [`Official round: ${st.tournament.name}. Your card goes on the leaderboard as you play.`, 5];
     const dbl = st.players.filter(p => p.devastator === 2).map(p => p.name);
     const dev = st.players.filter(p => p.devastator && p.devastator !== 2).map(p => p.name);
