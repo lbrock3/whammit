@@ -6,8 +6,8 @@ import fs from "node:fs";
 import zlib from "node:zlib";
 import { Course, TEE, RES, AZALEA } from "../shared/course.js";
 
-// 18Birdies' Masters yardages, with 5, 11, 13 and 15 at their current lengths (lengthened 2019-2023)
-const MASTERS = [455, 575, 350, 240, 495, 180, 450, 570, 460, 495, 520, 155, 545, 440, 550, 170, 440, 465];
+// The Masters yardages as masters.com lists them (2026): 1 is 445, 2 is 585 and 17 is 450
+const MASTERS = [445, 585, 350, 240, 495, 180, 450, 570, 460, 495, 520, 155, 545, 440, 550, 170, 450, 465];
 const file = process.argv[2], dry = process.argv.includes("--dry");
 const spec = JSON.parse(fs.readFileSync(file, "utf8"));
 const course = await new Course(spec, { colors: false }).prepare();

@@ -3,7 +3,8 @@
 Photos of Golden Bell show a deep, unbroken bank of azaleas (magenta, pink, coral and white)
 climbing the slope behind the green, from behind the two back bunkers all the way along to the
 right toward the 13th tee, with tall pines standing out of it, and a big mound of pink azaleas
-left of the green by the end of the Hogan Bridge.  tools/augusta_life.py had laid a single
+left of the green by the end of the Hogan Bridge, and the big red Japanese maple above the
+back-left bunker.  tools/augusta_life.py had laid a single
 row along the back edge; this fills the bank in, several plants deep.
 
 usage: python3 tools/augusta_12_azaleas.py courses/augusta_national.json
@@ -65,5 +66,9 @@ for i in order:
     big = i >= n_bank
     h["extra_trees"].append([round(float(x), 1), round(float(y), 1), round(float(rng.uniform(1.8, 2.8) if big else rng.uniform(1.8, 2.9)), 1),
                              round(float(rng.uniform(2.2, 3.0) if big else rng.uniform(1.9, 2.7)), 1), AZALEA])
+# the big red Japanese maple left of the green, above the back-left bunker (masters.com hole photos)
+JMAPLE = 7
+h["extra_trees"] = [tr for tr in h["extra_trees"] if not (tr[4] == JMAPLE or (math.hypot(tr[0] - 38, tr[1] - 187) < 6 and tr[4] != PINE))]
+h["extra_trees"].append([38.0, 187.0, 7.5, 5.5, JMAPLE])
 json.dump(c, open(path, "w"), separators=(",", ":"))
 print(f"12th: {n_bank} azaleas in the bank behind the green, {len(pts) - n_bank} in the mound by the Hogan Bridge; {removed} plants and small trees replaced")

@@ -47,7 +47,7 @@ const FIRST_TOOL = { hole: "tee", terrain: "paint", elev: "raise", plants: "plan
 const PLANT_SIZES = {
   [PINE]: [[14, 2.4], [20, 3], [27, 3.6]], [OAK]: [[9, 3.6], [13, 5], [17, 6.4]],
   [DOGWOOD]: [[5, 2], [7, 2.8], [9, 3.4]], [AZALEA]: [[1.2, 1.3], [1.8, 2], [2.6, 2.8]],
-  [SPRUCE]: [[8, 2.2], [12, 3], [17, 3.8]], [MAPLE]: [[8, 3.4], [12, 4.6], [16, 5.8]], [6]: [[14, 8], [18, 11], [22, 14]],
+  [SPRUCE]: [[8, 2.2], [12, 3], [17, 3.8]], [MAPLE]: [[8, 3.4], [12, 4.6], [16, 5.8]], [6]: [[14, 8], [18, 11], [22, 14]], [7]: [[4, 3], [6, 4.2], [8, 5.5]],
 };
 const PLAYING = new Set([FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE]);
 const PAINT_ORDER = [FAIRWAY, ROUGH, GREEN, FRINGE, SAND, WATER, TEE, STRAW, CART];
@@ -333,7 +333,7 @@ function routeYards(h) {
   let y = 0; for (let k = 1; k < pts.length; k++) y += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
   return Math.round(y);
 }
-const PLANT_COLOR = { [6]: "rgb(58,108,38)", [PINE]: "rgb(26,80,36)", [OAK]: "rgb(62,112,40)", [DOGWOOD]: "rgb(214,170,196)", [AZALEA]: "rgb(222,62,150)", [SPRUCE]: "rgb(40,84,76)", [MAPLE]: "rgb(78,128,46)" };
+const PLANT_COLOR = { [7]: "rgb(150,40,30)", [6]: "rgb(58,108,38)", [PINE]: "rgb(26,80,36)", [OAK]: "rgb(62,112,40)", [DOGWOOD]: "rgb(214,170,196)", [AZALEA]: "rgb(222,62,150)", [SPRUCE]: "rgb(40,84,76)", [MAPLE]: "rgb(78,128,46)" };
 
 function draw() {
   const h = H(), cv = $("bld-map"), g = cv.getContext("2d");

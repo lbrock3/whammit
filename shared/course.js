@@ -17,8 +17,8 @@ export const BASE_COLORS = [
   [38, 86, 168], [82, 166, 58], [64, 142, 48], [122, 92, 52],
   [170, 166, 158],
 ];
-export const PINE = 0, OAK = 1, DOGWOOD = 2, AZALEA = 3, SPRUCE = 4, MAPLE = 5, BIG_OAK = 6;   // BIG_OAK: a lone specimen oak, short massive trunk under a huge spreading dome   // azaleas are flowering bushes (Augusta); spruces are the planted evergreens of Midwest courses
-export const PLANT_NAMES = ["Pine", "Oak", "Dogwood", "Azalea", "Spruce", "Maple", "Specimen oak"];
+export const PINE = 0, OAK = 1, DOGWOOD = 2, AZALEA = 3, SPRUCE = 4, MAPLE = 5, BIG_OAK = 6, JMAPLE = 7;   // BIG_OAK: a lone specimen oak, short massive trunk under a huge spreading dome   // azaleas are flowering bushes (Augusta); spruces are the planted evergreens of Midwest courses
+export const PLANT_NAMES = ["Pine", "Oak", "Dogwood", "Azalea", "Spruce", "Maple", "Specimen oak", "Japanese maple"];
 
 // ------------------------------------------------------------ random
 
