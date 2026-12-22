@@ -299,7 +299,9 @@ export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed
   const chip = shape === 2, flop = shape === FLOP;
   // the flop: the face laid wide open and a full, fast swing - the ball pops almost straight
   // up, lands steep and soft and stops; about half the wedge's distance at full power
-  const f = chip ? CHIP_SPEED * Math.min(1.1, 0.82 + 0.03 * (13 - club)) * Math.sqrt(pwr) : flop ? FLOP_SPEED * Math.sqrt(pwr) : speedFrac(club, pwr, traj);   // chip distance roughly follows the power
+  // (a chip's distance grows more slowly at the bottom of the meter, so a 5-yard chip is a
+  // comfortable quarter swing rather than a flick of a few per cent)
+  const f = chip ? CHIP_SPEED * Math.min(1.1, 0.82 + 0.03 * (13 - club)) * Math.pow(pwr, 0.75) : flop ? FLOP_SPEED * Math.sqrt(pwr) : speedFrac(club, pwr, traj);   // chip distance roughly follows the power
   const v0 = tab.vFull * f;
   const curve = curveOf(shape), wild = Math.abs(curve) > 1.5;
   const rpm = tab.rpm * f * spinMult * (chip ? 0.5 : flop ? 1.35 : 1) * (wild ? (curve > 0 ? 1.18 : 0.8) : 1) * (1 + rng.uniform(-0.04, 0.04));

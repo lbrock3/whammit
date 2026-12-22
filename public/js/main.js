@@ -60,6 +60,8 @@ function depthAt(sx, sy) {
 // Putters are much slower still, at 18%, for a fine touch on the greens.
 function meterSpeed(club) {
   if (isPutter(club)) return 0.36;
+  // chips run on the putting meter's slow speed whatever the club, so a short one is easy to stop
+  if (S.shape === 2 && club >= 4) return 0.36;
   return 1 - 0.8 * Math.max(0, club - 1) / 13;
 }
 class Swing {
