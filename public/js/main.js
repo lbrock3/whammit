@@ -883,7 +883,11 @@ window.addEventListener("keyup", (e) => {
 window.addEventListener("pointerup", () => { if (S.mode === "play") swingRelease(); });
 window.addEventListener("pointercancel", () => { if (S.mode === "play") swingRelease(); });   // iPad/iPhone gestures
 // touch screens (iPad, phones): name the gauge, not keys, in the hints
-const TOUCH = matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 1;
+// Key hints ([U], [K], [N], ...) are shown wherever there's a keyboard: any mouse or trackpad
+// (a Surface or a touch-screen laptop counts), or as soon as a key is pressed (an iPad keyboard).
+const FINE = matchMedia("(any-pointer: fine)").matches || !(matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 1);
+let TOUCH = !FINE;
+window.addEventListener("keydown", () => { TOUCH = false; }, { capture: true });
 window.addEventListener("keydown", (e) => {
   if (S.mode !== "play") return;
   const tag = document.activeElement && document.activeElement.tagName;
@@ -1902,9 +1906,9 @@ function drawScorecard() {
     else { const m = "Waiting for the host to start the next hole"; const mw = textW(m, FONT(8.5)) + 20; rrect(SW / 2 - mw / 2, by2, mw, 20, 3, PANEL); text(m, SW / 2, by2 + 5.5, WHITE, FONT(8.5), "center"); }
   } else if (st.phase === "round_done" && st.tournament) {
     button("See the leaderboard", SW / 2 - 155, by2, 150, 24, toLeaderboard, !busy(), "gold");
-    button("Back to the clubhouse", SW / 2 + 5, by2, 150, 24, nextHole, !busy(), "dark");
-  } else if (st.phase === "round_done") button("Back to the clubhouse", SW / 2 - 75, by2, 150, 24, nextHole, !busy(), "gold");
-  else button("Close", SW / 2 - 40, by2, 80, 20, () => { S.showCard = false; }, true, "dark");
+    button(TOUCH ? "Back to the clubhouse" : "Back to the clubhouse  [Enter]", SW / 2 + 5, by2, 150, 24, nextHole, !busy(), "dark");
+  } else if (st.phase === "round_done") button(TOUCH ? "Back to the clubhouse" : "Back to the clubhouse  [Enter]", SW / 2 - 75, by2, 150, 24, nextHole, !busy(), "gold");
+  else button(TOUCH ? "Close" : "Close  [Tab]", SW / 2 - 40, by2, 80, 20, () => { S.showCard = false; }, true, "dark");
 }
 
 for (const f of ['400 10px Inter', '600 10px Inter', '700 10px "Space Grotesk"']) document.fonts?.load(f);

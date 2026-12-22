@@ -43,6 +43,8 @@ Then open http://localhost:3000. To test multiplayer by yourself, open a second 
 | Chat | **T**, type, **Enter** | Chat button |
 | This list of keys, on screen | **?** | **Keys [?]** button under the hole card, or Menu |
 
+On a computer the buttons show their keys too: **Mulligan [U]** and **Keep shot [K]** after a shot, **Next hole [N]**, **Back to the clubhouse [Enter]** and **Close [Tab]** on the scorecard. A touch-screen laptop such as a Surface counts as a computer, and an iPad shows them as soon as you type on a keyboard.
+
 ### The screen
 
 The look borrows from TV golf broadcasts and Links 2001:
