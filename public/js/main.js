@@ -1620,6 +1620,7 @@ function drawMenu() {
     [`Screen: ${WIDE ? "full width" : "4:3 (Links 386)"}`, toggleWide],
     [`Chat: ${S.chatStyle === "fade" ? "fading lines" : "text box window"}`, () => setChatStyle(S.chatStyle === "fade" ? "window" : "fade")],
     [`Swing: ${S.swingStyle === "links" ? "hold and release (Links 386)" : "three clicks"}`, () => setSwingStyle(S.swingStyle === "links" ? "three" : "links"), S.swing.state === "idle"],
+    ...(wussHere() ? [[`Putting line (Wuss): ${S.showLine ? "on" : "off"}  (L)`, () => setLinePref(!S.showLine)]] : []),
     [`Power guide on the gauge: ${S.showGuide ? "on" : "off"}`, () => { S.showGuide = !S.showGuide; localStorage.setItem("fw386-guide", S.showGuide ? "1" : "0"); }, true],
     ...(TOUCH ? [] : [["Keyboard shortcuts  (?)", toggleKeys]]),
     ["Leave the game", () => { S.menuOpen = false; leaveGame(); }],
@@ -1660,12 +1661,14 @@ function lineAllowed() {
   if (!st || st.turn === null || !S.myPids.has(st.turn) || !isPutter(S.club)) return false;
   return st.players[st.turn].difficulty === "wuss";
 }
-function toggleLine() {
-  if (!lineAllowed()) return;
-  S.showLine = !S.showLine;
-  localStorage.setItem("fw386-line", S.showLine ? "1" : "0");
+// Wuss players on this device: the putting line can be switched on or off from the Menu at any time
+const wussHere = () => !!S.state && S.state.players.some(p => S.myPids.has(p.id) && p.difficulty === "wuss");
+function setLinePref(on) {
+  S.showLine = on;
+  localStorage.setItem("fw386-line", on ? "1" : "0");
   play("tick");
 }
+function toggleLine() { if (lineAllowed() || wussHere()) setLinePref(!S.showLine); }
 function currentPuttLine() {
   const st = S.state, p = st.players[st.turn];
   const key = JSON.stringify([st.hole, p.ball, S.hole.pin, S.club]);
