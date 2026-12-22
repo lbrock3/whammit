@@ -115,8 +115,43 @@ function triangulate(poly) {
   if (idx.length === 3) tris.push(idx.map(i => pts[i]));
   return tris;
 }
+// a fieldstone footbridge from b.a to b.b, like the ones over Rae's Creek: a humped deck
+// (b.deck at the ends, b.hump higher in the middle) covered in turf, a low stone curb along each
+// edge, and side walls down to b.base with b.arches arched openings the water shows through
+function bridgeFaces(b, faces) {
+  const [ax, ay] = b.a, [bx, by] = b.b, len = Math.hypot(bx - ax, by - ay);
+  if (len < 0.5) return;
+  const ex = (bx - ax) / len, ey = (by - ay) / len, nx = -ey, ny = ex, hw = (b.width || 2.4) / 2;
+  const zd = b.deck, zb = b.base, hump = b.hump ?? Math.min(1.2, len * 0.05), cz = b.curb ?? 0.28, t = 0.32;
+  const col = b.wall || [168, 156, 136], n = b.arches || 1;
+  const P = (s, o) => [ax + ex * s + nx * o, ay + ey * s + ny * o];
+  const Z = s => zd + hump * Math.sin(Math.PI * s / len);
+  // the arches: n openings spread along the span, their crowns under the deck
+  const span = len * (b.spanFrac ?? 0.8), first = (len - span) / 2, cell = span / n;
+  const arch = { c: Array.from({ length: n }, (_, j) => first + cell * (j + 0.5)), w: cell * 0.44,
+                 h: Z(len / 2) - zb - 0.45 };
+  const K = 12;
+  for (let k = 0; k < K; k++) {
+    const s0 = len * k / K, s1 = len * (k + 1) / K, z0 = Z(s0), z1 = Z(s1);
+    for (const side of [1, -1]) {
+      const o = side * hw, p = P(s0, o), q = P(s1, o), nn = [nx * side, ny * side, 0];
+      const pts = [[p[0], p[1], zb, s0, 0], [q[0], q[1], zb, s1, 0], [q[0], q[1], z1 + cz, s1, z1 + cz - zb], [p[0], p[1], z0 + cz, s0, z0 + cz - zb]];
+      faces.push({ kind: "stone", color: col, n: nn, arch, pts: side > 0 ? pts : pts.reverse() });
+      // the curb: its inner face and its top
+      const pi = P(s0, o - side * t), qi = P(s1, o - side * t);
+      faces.push({ kind: "stone", color: col, n: [-nn[0], -nn[1], 0], pts: [[pi[0], pi[1], z0, s0, 0], [qi[0], qi[1], z1, s1, 0], [qi[0], qi[1], z1 + cz, s1, cz], [pi[0], pi[1], z0 + cz, s0, cz]] });
+      const up = [-(z1 - z0) / (s1 - s0) * ex, -(z1 - z0) / (s1 - s0) * ey, 1], ul = Math.hypot(...up);
+      faces.push({ kind: "stone", color: col.map(v => Math.min(255, v + 14)), n: up.map(v => v / ul), pts: [[p[0], p[1], z0 + cz, s0, 0.9], [q[0], q[1], z1 + cz, s1, 0.9], [qi[0], qi[1], z1 + cz, s1, 1.2], [pi[0], pi[1], z0 + cz, s0, 1.2]] });
+    }
+    // the turf deck between the curbs
+    const a1 = P(s0, hw - t), b1 = P(s1, hw - t), b2 = P(s1, -hw + t), a2 = P(s0, -hw + t);
+    const up = [-(z1 - z0) / (s1 - s0) * ex, -(z1 - z0) / (s1 - s0) * ey, 1], ul = Math.hypot(...up);
+    faces.push({ kind: "roof", color: b.deckColor || [82, 128, 60], n: up.map(v => v / ul), pts: [[a1[0], a1[1], z0], [b1[0], b1[1], z1], [b2[0], b2[1], z1], [a2[0], a2[1], z0]] });
+  }
+}
 function buildFaces(sc) {
   const faces = [], z0 = sc.z - 0.6;
+  for (const b of sc.bridges || []) bridgeFaces(b, faces);
   for (const b of sc.buildings || []) {
     const poly = b.poly, ccw = area(poly) > 0, top = z0 + 0.6 + b.eave, wallTop = top + (b.roof === "flat" ? (b.parapet || 0) : 0);
     // walls, with the distance along the wall (u) and the height (v) for the windows
@@ -125,7 +160,7 @@ function buildFaces(sc) {
       const p = poly[i], q = poly[(i + 1) % poly.length], len = Math.hypot(q[0] - p[0], q[1] - p[1]);
       if (len < 0.2) continue;
       const ex = (q[0] - p[0]) / len, ey = (q[1] - p[1]) / len, n = ccw ? [ey, -ex, 0] : [-ey, ex, 0];
-      faces.push({ kind: "wall", color: b.wall, n, storeys: b.storeys || 1, eave: b.eave, texture: b.texture,
+      faces.push({ kind: "wall", color: b.wall, n, storeys: b.storeys || 1, eave: b.eave, texture: b.texture, shutters: b.shutters,
         pts: [[p[0], p[1], z0, u, 0], [q[0], q[1], z0, u + len, 0], [q[0], q[1], wallTop, u + len, wallTop - z0], [p[0], p[1], wallTop, u, wallTop - z0]] });
       u += len;
     }
@@ -155,7 +190,7 @@ function buildFaces(sc) {
     for (const [ux, uy, w, d, hh] of b.units || []) {
       if (!inPoly(ux, uy, poly)) continue;
       const bx = [[ux - w / 2, uy - d / 2], [ux + w / 2, uy - d / 2], [ux + w / 2, uy + d / 2], [ux - w / 2, uy + d / 2]];
-      const c = [176, 178, 180], top = roofTop;
+      const c = b.unitColor || [176, 178, 180], top = roofTop;
       for (let i = 0; i < 4; i++) {
         const p = bx[i], q = bx[(i + 1) % 4], ex = q[0] - p[0], ey = q[1] - p[1], l = Math.hypot(ex, ey);
         faces.push({ kind: "box", color: c, n: [ey / l, -ex / l, 0], pts: [[p[0], p[1], top], [q[0], q[1], top], [q[0], q[1], top + hh], [p[0], p[1], top + hh]] });
@@ -212,12 +247,35 @@ export function drawScenery(r, S, cam, fog, haze, plain = false) {
       const iz = w0 * a[2] + w1 * b[2] + w2 * c[2], depth = 1 / iz, p = y * W + x;
       if (zbuf[p] <= depth) continue;
       let R = R0, G = G0, B = B0, l = L;
-      if (f.kind === "wall") {
+      if (f.kind === "stone") {
+        const u = (w0 * a[3] + w1 * b[3] + w2 * c[3]) * depth, v = (w0 * a[4] + w1 * b[4] + w2 * c[4]) * depth;
+        if (f.arch) {                                     // the arches: see through them to the water
+          let cut = false, ring = false;
+          for (const c of f.arch.c) {
+            const du = (u - c) / f.arch.w, dr = (u - c) / (f.arch.w + 0.3);
+            if (du * du < 1 && v < f.arch.h * Math.sqrt(1 - du * du)) cut = true;
+            else if (dr * dr < 1 && v < (f.arch.h + 0.3) * Math.sqrt(1 - dr * dr)) ring = true;
+          }
+          if (cut) continue;
+          if (ring) { R *= 0.84; G *= 0.84; B *= 0.84; }        // the arch stones
+        }
+        if (!plain) {                                     // fieldstone: blocks of uneven tone
+          // fieldstone: rounded stones of uneven size and tone set in mortar
+          const vv = v * 3.4, row = Math.floor(vv), fv = vv - row;
+          const cu = u * (2.0 + 0.9 * hash(row, 7)) + hash(row, 3) * 3, ci = Math.floor(cu), fu = cu - ci;
+          const e = Math.min(fu, 1 - fu) * 2.2, f2 = Math.min(fv, 1 - fv) * 2;   // distance to the stone's edge
+          const st = 0.74 + 0.36 * hash(ci, row), warm = (hash(ci + 5, row) - 0.5) * 26;
+          const joint = Math.min(e, f2) < 0.22 ? 0.66 : 0.92 + 0.08 * Math.min(1, Math.min(e, f2) * 2);
+          R = (R + warm) * st * joint; G = (G + warm * 0.6) * st * joint; B = (B - warm * 0.3) * st * joint;
+        }
+      } else if (f.kind === "wall") {
         const u = (w0 * a[3] + w1 * b[3] + w2 * c[3]) * depth, v = (w0 * a[4] + w1 * b[4] + w2 * c[4]) * depth;
         const sh = f.eave / f.storeys, s = v / sh, fs = s - Math.floor(s), wu = ((u % 3.2) + 3.2) % 3.2;
         if (v > f.eave + 0.05) { R = G = B = 236; }                                         // white parapet cap
         else if (v < 0.35) { R *= 0.72; G *= 0.72; B *= 0.72; }                              // foundation
-        else if (s < f.storeys && fs > 0.28 && fs < 0.78 && wu > 0.7 && wu < 2.5) {
+        else if (f.shutters && s < f.storeys && fs > 0.28 && fs < 0.78 && ((wu > 0.38 && wu < 0.7) || (wu > 2.5 && wu < 2.82))) {
+          [R, G, B] = f.shutters;                                                           // shutters beside the windows
+        } else if (s < f.storeys && fs > 0.28 && fs < 0.78 && wu > 0.7 && wu < 2.5) {
           // windows: dark glass catching a little sky, white frames
           if (fs < 0.31 || fs > 0.75 || wu < 0.8 || wu > 2.4) { R = G = B = 232; }
           else { const k = 0.5 + 0.5 * (1 - fs); R = 52 + 40 * k; G = 64 + 48 * k; B = 78 + 60 * k; l = 1; }
