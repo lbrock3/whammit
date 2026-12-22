@@ -47,7 +47,7 @@ On a computer the buttons show their keys too: **Mulligan [U]** and **Keep shot 
 
 ### Club suggestions
 
-At the start of each shot the game picks the club for you by flying every club's full swing from your ball in today's wind, from your actual lie, over the real ground: into a 15 mph wind a 151-yard shot that is normally an 8 iron gets a 6 iron, downwind a 9 iron. Rough, pine straw, sand (and the sand wedge's explosion), sidehill lies and up- or downhill shots are all counted. Trees are left out, so it's the club for the distance, not for the trouble in the way.
+At the start of each shot the game picks the club for you by flying every club's full swing from your ball in today's wind, from your actual lie, over the real ground: into a 15 mph wind a 151-yard shot that is normally an 8 iron gets a 6 iron, downwind a 9 iron. Rough, pine straw, sand (and the sand wedge's explosion), sidehill lies and up- or downhill shots are all counted. Trees are left out, so it's the club for the distance, not for the trouble in the way. In a bunker it hands you the **sand wedge** whenever the sand wedge can reach from there (about 75 yds of carry out of the sand); only a fairway bunker farther out than that gets a longer club.
 
 ### Short chips
 

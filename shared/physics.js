@@ -235,16 +235,21 @@ export function suggestClubFor(hole, ball, yaw, dist, wind = [0, 0], hasDevastat
   const lie = hole.terrainAt(ball[0], ball[1]);
   if (lie === GREEN) return suggestPutter(dist, hole);
   const open = Object.create(hole); open.treesNear = () => [];
-  let best = null, longest = null, longestCarry = -1;
+  let best = null, longest = null, longestCarry = -1, swCarry = null;
   for (let i = 0; i < FIRST_PUTTER; i++) {
     if ((i === DRIVER || i === DEVASTATOR) && lie !== TEE) continue;
     if (i === DEVASTATOR && !hasDevastator) continue;
     const r = simulateShot(open, ball, yaw, i, 1, 0, wind, 0, 0, 0);
+    if (i === SW_CLUB) swCarry = r.carry;
     if (r.carry > longestCarry) { longestCarry = r.carry; longest = i; }
     if (r.carry * 1.03 >= dist) best = i;
   }
+  // out of a bunker the sand wedge is the club, whenever it can reach (the lob wedge's or an
+  // iron's suggestion is only kept for a fairway bunker too far for it)
+  if (lie === SAND && swCarry !== null && swCarry * 1.03 >= dist) return SW_CLUB;
   return best === null ? longest : best;
 }
+const SW_CLUB = CLUBS.findIndex(c => c[0] === "S Wedge");
 
 // ------------------------------------------------------------ full shot
 
