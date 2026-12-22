@@ -45,6 +45,10 @@ Then open http://localhost:3000. To test multiplayer by yourself, open a second 
 
 On a computer the buttons show their keys too: **Mulligan [U]** and **Keep shot [K]** after a shot, **Next hole [N]**, **Back to the clubhouse [Enter]** and **Close [Tab]** on the scorecard. A touch-screen laptop such as a Surface counts as a computer, and an iPad shows them as soon as you type on a keyboard.
 
+### Club suggestions
+
+At the start of each shot the game picks the club for you by flying every club's full swing from your ball in today's wind, from your actual lie, over the real ground: into a 15 mph wind a 151-yard shot that is normally an 8 iron gets a 6 iron, downwind a 9 iron. Rough, pine straw, sand (and the sand wedge's explosion), sidehill lies and up- or downhill shots are all counted. Trees are left out, so it's the club for the distance, not for the trouble in the way.
+
 ### Hook, slice and flop
 
 Beside Draw, Straight and Fade there are now the big curves and a lob:

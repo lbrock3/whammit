@@ -227,6 +227,25 @@ export function suggestClub(dist, lie, hasDevastator = false, hole = null) {
   return best;
 }
 
+// The club for a full shot of `dist` yards, as it plays today: each club's full-power carry is
+// flown from the ball along the aim in the wind, from the lie (rough, sand, pine straw, a
+// sidehill or a buried-face bunker all cost distance) and over the ground (uphill or down),
+// trees left out.  The shortest club that carries far enough is chosen.
+export function suggestClubFor(hole, ball, yaw, dist, wind = [0, 0], hasDevastator = false) {
+  const lie = hole.terrainAt(ball[0], ball[1]);
+  if (lie === GREEN) return suggestPutter(dist, hole);
+  const open = Object.create(hole); open.treesNear = () => [];
+  let best = null, longest = null, longestCarry = -1;
+  for (let i = 0; i < FIRST_PUTTER; i++) {
+    if ((i === DRIVER || i === DEVASTATOR) && lie !== TEE) continue;
+    if (i === DEVASTATOR && !hasDevastator) continue;
+    const r = simulateShot(open, ball, yaw, i, 1, 0, wind, 0, 0, 0);
+    if (r.carry > longestCarry) { longestCarry = r.carry; longest = i; }
+    if (r.carry * 1.03 >= dist) best = i;
+  }
+  return best === null ? longest : best;
+}
+
 // ------------------------------------------------------------ full shot
 
 // accuracy: the snap miss after difficulty (+ = early = hook left, - = late = slice right).

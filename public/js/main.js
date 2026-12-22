@@ -1,6 +1,6 @@
 // Just Tap It In browser client.
 import { Course, useTees, GREEN, FRINGE, SAND, TERRAIN_NAMES, BASE_COLORS } from "/shared/course.js";
-import { CLUBS, PUTTER, DEVASTATOR, DOUBLE_BOOST, devBoost, TRAJ, trajCarry, SURFACE, suggestClub, suggestPutter, isPutter, putterReach, simulateShot } from "/shared/physics.js";
+import { CLUBS, PUTTER, DEVASTATOR, DOUBLE_BOOST, devBoost, TRAJ, trajCarry, SURFACE, suggestClub, suggestClubFor, suggestPutter, isPutter, putterReach, simulateShot } from "/shared/physics.js";
 import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, MULLIGAN_RULES, SCORING, TAP_INS, HOLE_SETS, cleanSettings, describeSettings, mulligansLeft, skinsResult } from "/shared/settings.js";
 import { findPuttLine } from "/shared/puttline.js";
 import { planDrive } from "/shared/drive_plan.js";
@@ -615,7 +615,7 @@ function setupTurn(p) {
       S.aimDist = cd;
     }
   }
-  S.club = putting ? suggestPutter(d, S.hole) : suggestClub(d + dh, lie, !!p.devastator, S.hole);
+  S.club = putting ? suggestPutter(d, S.hole) : suggestClubFor(S.hole, [bx, by], Math.atan2(px - bx, py - by), d, S.state.wind, !!p.devastator);
   // the drive's default aim: the ideal landing spot (the widest fairway, as close as it gets,
   // clear of trouble, in today's wind).  If it's a shorter drive, the gauge marks the power.
   S.drivePlan = null;
