@@ -4,7 +4,7 @@
 // tree sprites with mipmaps.  Like the classic renderer it draws one still
 // picture per shot, so it can afford the extra work.
 
-import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, CART, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, makeRng, greenRelief } from "/shared/course.js";
+import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, CART, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, makeRng, greenRelief } from "/shared/course.js";
 import { Renderer } from "./render.js";
 import { prepareScenery, sceneryGround, inClearing, drawScenery } from "./scenery.js";
 
@@ -77,6 +77,19 @@ function sprite(kind, variant) {
         clumps.push({ x: w / 2 + d * tr, y: ty + h * 0.03 * Math.abs(d) + N(h * 0.014), r: w * rng.uniform(0.05, 0.085), z: rng.uniform(0, 10) * (1 - Math.abs(d) * 0.5) });
       }
     }
+  } else if (kind === BIG_OAK) {  // a lone old oak (Woodland's 1st): short, massive, flared trunk under a dome far wider than tall
+    w = 330; h = 210;
+    trunk = { x: w / 2, top: h * 0.55, w0: 46, w1: 26, flare: true, branches: [] };
+    // the big limbs fan out of the trunk into the crown
+    for (const [bx, by] of [[0.2, 0.42], [0.33, 0.3], [0.44, 0.2], [0.56, 0.2], [0.67, 0.3], [0.8, 0.42], [0.5, 0.26]]) trunk.branches.push([w * bx, h * by]);
+    for (let i = 0; i < 560; i++) {
+      // a dome: flat-ish underside that hangs lower at the sides, lumpy top
+      const u = rng.uniform(-1, 1), d = Math.sign(u) * Math.pow(Math.abs(u), 0.8), ad = Math.abs(d);
+      let top = h * (0.05 + 0.2 * d * d + 0.04 * Math.abs(Math.sin(d * 7.3 + 1))), bot = h * (0.6 + 0.08 * d * d);
+      if (ad > 0.75) { const k = Math.sqrt(Math.max(0, 1 - ((ad - 0.75) / 0.25) ** 2)), mid = (top + bot) / 2; top = mid + (top - mid) * k; bot = mid + (bot - mid) * k; }   // rounded ends
+      const r = w * rng.uniform(0.028, 0.06), y = top + (bot - top) * Math.pow(rng.random(), 0.85);
+      clumps.push({ x: Math.max(r + 1, Math.min(w - r - 1, w / 2 + d * w * 0.46)), y: Math.max(r + 1, y), r, z: rng.uniform(0, 12) * (1 - Math.abs(d) * 0.4) });
+    }
   } else if (kind === MAPLE) {    // sugar / red maple: a full rounded crown on a short trunk
     w = 210; h = 210;
     trunk = { x: w / 2 + N(2), top: h * 0.6, w0: 13, w1: 6 };
@@ -103,7 +116,7 @@ function sprite(kind, variant) {
   const L = [-0.62, -0.45, 0.64];   // light in sprite space (x right, y down, z toward viewer)
   // trunk
   for (let y = Math.floor(trunk.top); y < h; y++) {
-    const t = (y - trunk.top) / (h - trunk.top), tw = trunk.w1 + (trunk.w0 - trunk.w1) * t;
+    const t = (y - trunk.top) / (h - trunk.top), tw = (trunk.w1 + (trunk.w0 - trunk.w1) * t) * (trunk.flare ? 1 + 0.9 * Math.pow(t, 5) : 1);
     for (let x = Math.floor(trunk.x - tw / 2); x <= Math.ceil(trunk.x + tw / 2); x++) {
       if (x < 0 || x >= w) continue;
       const u = (x - trunk.x) / (tw / 2 + 0.01);
@@ -117,18 +130,18 @@ function sprite(kind, variant) {
   }
   // pine branches: from the trunk out to each tuft
   for (const [bx, by] of trunk.branches || []) {
-    const ty = Math.max(trunk.top, by + 8), n = Math.ceil(Math.abs(bx - trunk.x)) + 1;
+    const ty = Math.max(trunk.top, by + 8), n = Math.ceil(Math.abs(bx - trunk.x) + Math.abs(ty - by)) + 1, bw = trunk.flare ? 5 : 1;
     for (let k = 0; k <= n; k++) {
       const t = k / n, x = Math.round(trunk.x + (bx - trunk.x) * t), yc = ty + (by - ty) * t;
-      for (let y = Math.floor(yc - 1); y <= Math.ceil(yc + 1); y++) {
-        if (x < 0 || x >= w || y < 0 || y >= h) continue;
-        const i = (y * w + x) * 4; data[i] = 74; data[i + 1] = 56; data[i + 2] = 42; data[i + 3] = 1; zb[y * w + x] = -6;
+      for (let y = Math.floor(yc - bw); y <= Math.ceil(yc + bw); y++) for (let xx = x - (bw >> 1); xx <= x + (bw >> 1); xx++) {
+        if (xx < 0 || xx >= w || y < 0 || y >= h) continue;
+        const i = (y * w + xx) * 4; data[i] = 74; data[i + 1] = 56; data[i + 2] = 42; data[i + 3] = 1; zb[y * w + xx] = -6;
       }
     }
   }
   const base = kind === SPRUCE ? [[30, 64, 44], [36, 70, 48], [60, 94, 90]][variant]      // two Norway, one blue
     : kind === MAPLE ? [[60, 106, 36], [72, 116, 42], [56, 96, 36]][variant]
-    : kind === AZALEA ? [44, 86, 34] : kind === DOGWOOD ? [70, 112, 46] : kind === OAK ? [56, 98, 38] : [42, 80, 40];
+    : kind === AZALEA ? [44, 86, 34] : kind === DOGWOOD ? [70, 112, 46] : kind === OAK ? [56, 98, 38] : kind === BIG_OAK ? [[58, 100, 40], [54, 96, 38], [62, 104, 42]][variant] : [42, 80, 40];
   for (const c of clumps) {
     for (let y = Math.max(0, Math.floor(c.y - c.r)); y < Math.min(h, Math.ceil(c.y + c.r)); y++)
       for (let x = Math.max(0, Math.floor(c.x - c.r)); x < Math.min(w, Math.ceil(c.x + c.r)); x++) {
@@ -180,7 +193,7 @@ export class RendererPlus {
     this.zs = new Float32Array(this.S);
     for (let i = 0; i < this.S; i++) this.zs[i] = 0.3 * Math.pow(this.zmax / 0.3, i / (this.S - 1));
     this.sprites = {};
-    for (const k of [PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE]) this.sprites[k] = [0, 1, 2].map(v => sprite(k, v));
+    for (const k of [PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK]) this.sprites[k] = [0, 1, 2].map(v => sprite(k, v));
     this.rgba = new Uint8ClampedArray(W * H * 4);
     this.zbuf = new Float32Array(W * H);
   }

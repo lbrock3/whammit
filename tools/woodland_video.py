@@ -26,7 +26,7 @@ from pyproj import Transformer                 # noqa: E402
 
 course_path, src = sys.argv[1], sys.argv[2]
 YD = 1 / 0.9144
-OAK, MAPLE = 1, 5
+OAK, MAPLE, BIG_OAK = 1, 5, 6
 
 spec = json.load(open(course_path))
 osm = json.load(open(f"{src}/osm.json"))
@@ -83,10 +83,13 @@ def ground(n, h, H, E, N):
 
 # ---- hole 1's trees, from the 18Birdies map (in hole 1's yards): x, y, height, crown radius, kind
 H1_TREES = [
-    (104.6, 238.0, 21.0, 13.0, OAK),     # the big oak, left of the cart path
+    (104.6, 238.0, 21.0, 13.0, BIG_OAK), # the big oak, left of the cart path: a lone specimen oak, wider than tall
     (159.3, 228.8, 17.0, 9.0, OAK),      # its neighbour right of the path
     (127.2, 111.8, 14.0, 6.0, MAPLE),    # right of the tee shot
 ]
+# open grass round the big oak, between the 1st fairway and the cart path (18Birdies, Google Earth 3D):
+# nothing else stands there (hole 1's yards: x0, y0, x1, y1)
+H1_OPEN = (92, 212, 150, 268)
 trees_utm = []
 for x, y, th, r, k in H1_TREES:
     E, N = hole_to_utm(1, x, y)
@@ -118,6 +121,11 @@ for n, f in frames.items():
         h["extra_trees"] = [t for t in h["extra_trees"] if math.hypot(t[0] - x, t[1] - y) > r + (3 if r > 8 else 0)]
         h["extra_trees"].append([round(x, 1), round(y, 1), th, r, k])
         changed += before - len(h["extra_trees"]) + 1
+    if n == 1:
+        x0, y0, x1, y1 = H1_OPEN
+        before = len(h["extra_trees"])
+        h["extra_trees"] = [t for t in h["extra_trees"] if t[4] == BIG_OAK or not (x0 <= t[0] <= x1 and y0 <= t[1] <= y1)]
+        changed += before - len(h["extra_trees"])
     # the clubhouse site's additions
     sites = [s for s in h.get("scenery", []) if s.get("name") == "Woodland Country Club clubhouse"]
     if sites:
