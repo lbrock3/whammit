@@ -45,10 +45,19 @@ function sprite(kind, variant) {
     w = 110; h = 300;
     trunk = { x: w / 2 + N(2), top: h * 0.12, w0: 8, w1: 3 };
     // a few branch tufts, each made of many small needle clusters
+    // (kept inside the picture, so no tuft is sliced off flat at its edge, and each joined to the
+    // trunk by a branch, so none floats in the air)
+    const lim = w * 0.5 - w * 0.075 - 2;
+    trunk.branches = [];
     for (let b = 0; b < 9; b++) {
-      const by = h * (0.03 + 0.36 * rng.random()), bx = w / 2 + N(w * 0.12 + w * 0.2 * (by / (h * 0.4)));
-      for (let i = 0; i < 16; i++)
-        clumps.push({ x: bx + N(w * 0.07), y: by + N(h * 0.022), r: w * rng.uniform(0.035, 0.075), z: rng.uniform(0, 10) });
+      const by = h * (0.03 + 0.36 * rng.random());
+      const bx = w / 2 + Math.max(-lim * 0.72, Math.min(lim * 0.72, N(w * 0.1 + w * 0.13 * (by / (h * 0.4)))));
+      trunk.branches.push([bx, by]);
+      for (let i = 0; i < 16; i++) {
+        const r = w * rng.uniform(0.035, 0.075);
+        const x = Math.max(r + 1, Math.min(w - r - 1, bx + N(w * 0.06)));
+        clumps.push({ x, y: Math.max(r + 1, by + N(h * 0.02)), r, z: rng.uniform(0, 10) });
+      }
     }
   } else if (kind === OAK) {
     w = 220; h = 190;
@@ -104,6 +113,17 @@ function sprite(kind, variant) {
       const i = (y * w + x) * 4;
       data[i] = 92 * lit * bark; data[i + 1] = 70 * lit * bark; data[i + 2] = 52 * lit * bark; data[i + 3] = 1;
       zb[y * w + x] = -5;
+    }
+  }
+  // pine branches: from the trunk out to each tuft
+  for (const [bx, by] of trunk.branches || []) {
+    const ty = Math.max(trunk.top, by + 8), n = Math.ceil(Math.abs(bx - trunk.x)) + 1;
+    for (let k = 0; k <= n; k++) {
+      const t = k / n, x = Math.round(trunk.x + (bx - trunk.x) * t), yc = ty + (by - ty) * t;
+      for (let y = Math.floor(yc - 1); y <= Math.ceil(yc + 1); y++) {
+        if (x < 0 || x >= w || y < 0 || y >= h) continue;
+        const i = (y * w + x) * 4; data[i] = 74; data[i + 1] = 56; data[i + 2] = 42; data[i + 3] = 1; zb[y * w + x] = -6;
+      }
     }
   }
   const base = kind === SPRUCE ? [[30, 64, 44], [36, 70, 48], [60, 94, 90]][variant]      // two Norway, one blue
