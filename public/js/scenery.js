@@ -171,7 +171,7 @@ function buildFaces(sc) {
       u += len;
     }
     }
-    let roofTop = top;
+    let roofTop = top, unitArea = poly;
     if (b.roof === "gable" && poly.length === 4) {
       // a ridge along the longer pair of sides, two slopes, and the triangular gable ends
       // (white pediments, like the clubhouse portico)
@@ -201,7 +201,7 @@ function buildFaces(sc) {
       const rad = poly.reduce((a, p) => a + Math.hypot(p[0] - cx, p[1] - cy), 0) / poly.length;
       const s = b.roof === "hip" ? 0.38 : Math.max(0.4, 1 - (b.inset || 5) / rad);
       const inner = poly.map(p => [cx + (p[0] - cx) * s, cy + (p[1] - cy) * s]), rz = top + b.ridge;
-      roofTop = rz;
+      roofTop = rz; unitArea = inner;      // rooftop units stand on the flat part, not the slopes
       for (let i = 0; i < poly.length; i++) {
         const j = (i + 1) % poly.length, a = poly[i], c = poly[j], d = inner[j], e = inner[i];
         // the slope's normal from two of its edges
@@ -217,7 +217,7 @@ function buildFaces(sc) {
     }
     // rooftop units: small grey boxes
     for (const [ux, uy, w, d, hh] of b.units || []) {
-      if (!inPoly(ux, uy, poly)) continue;
+      if (!inPoly(ux, uy, unitArea) || !inPoly(ux - w / 2, uy - d / 2, unitArea) || !inPoly(ux + w / 2, uy + d / 2, unitArea)) continue;
       const bx = [[ux - w / 2, uy - d / 2], [ux + w / 2, uy - d / 2], [ux + w / 2, uy + d / 2], [ux - w / 2, uy + d / 2]];
       const c = b.unitColor || [176, 178, 180], top = roofTop;
       for (let i = 0; i < 4; i++) {

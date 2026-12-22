@@ -94,10 +94,15 @@ trees_utm = []
 for x, y, th, r, k in H1_TREES:
     E, N = hole_to_utm(1, x, y)
     trees_utm.append((float(E[0]), float(N[0]), th, r, k))
+# the big oak on the hill between the 9th and 18th greens with chairs at its foot (Google Earth
+# 3D): the winter aerial had made it a clump of small conifers.  Metres from the clubhouse centre.
+for mx, my, th, r, k in [(54, 13, 19.0, 10.0, OAK)]:
+    trees_utm.append((EX + mx, EY + my, th, r, k))
 
 # ---- the chairs (metres from the clubhouse centre) and the way they look
 CHAIRS = [((50, 45), (1.0, 0.15), 4),    # behind the 9th green, under the big tree
-          ((58, 10), (1.0, -0.35), 3)]   # to the south, over the pond toward the 18th green
+          ((61, 10), (1.0, -0.4), 4)]    # at the foot of the big oak between the greens, over the pond toward the 18th green
+LAWN = (64, 9, 16 * YD)    # metres from the clubhouse centre, and its radius (yds)
 # ---- the clubhouse additions (metres from the clubhouse centre)
 OCTA = [(38 + 6.5 * math.cos(a), 2 + 6.5 * math.sin(a)) for a in np.arange(8) * math.pi / 4 + math.pi / 8]
 PORTICO = [(30, 60), (36, 60), (36, 69), (30, 69)]       # on the north building's east face
@@ -121,6 +126,13 @@ for n, f in frames.items():
         h["extra_trees"] = [t for t in h["extra_trees"] if math.hypot(t[0] - x, t[1] - y) > r + (3 if r > 8 else 0)]
         h["extra_trees"].append([round(x, 1), round(y, 1), th, r, k])
         changed += before - len(h["extra_trees"]) + 1
+    # the open lawn sloping from the big oak's chairs down to the pond: no other trees
+    lx, ly = utm_to_hole(f, EX + LAWN[0], EY + LAWN[1])
+    lx, ly = float(lx[0]), float(ly[0])
+    if -LAWN[2] <= lx <= h["width"] + LAWN[2] and -LAWN[2] <= ly <= h["length"] + LAWN[2]:
+        before = len(h["extra_trees"])
+        h["extra_trees"] = [t for t in h["extra_trees"] if (t[3] >= 10 and t[4] == OAK) or math.hypot(t[0] - lx, t[1] - ly) > LAWN[2]]
+        changed += before - len(h["extra_trees"])
     if n == 1:
         x0, y0, x1, y1 = H1_OPEN
         before = len(h["extra_trees"])
