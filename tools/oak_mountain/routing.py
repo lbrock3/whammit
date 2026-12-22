@@ -1,4 +1,4 @@
-# Oak Mountain routing, matched to 18Birdies hole maps (2, 3, 4, 15 and 16 re-routed round their doglegs
+# Oak Mountain routing, matched to 18Birdies hole maps (2, 3, 4, 5, 15, 16 and 17 re-routed round their doglegs
 # after laying the game over the 18Birdies screenshots) (sat_rgb.png pixel coords, 1 px = 1 m)
 G={'A':(1231,807),'B':(1350,858),'C':(1684,940),'D':(2150,922),'E':(2271,965),'F':(2231,1384),'G':(1715,1403),'H':(1794,1552),'J':(1395,1764),'K':(1435,1808),'L':(985,1648),'M':(1050,1486),'N':(1068,1169),'N2':(1115,1150),'O':(482,1333),'P':(530,1080),'Q':(770,940),'R':(1237,1538),'I':(1848,1578)}
 GOLD=[615,465,535,377,158,455,377,199,396,568,367,183,431,251,376,417,505,427]
@@ -10,7 +10,7 @@ HOLES0=[
  [(1400,1790),(1150,1825)],'L',
  [(900,1610),(790,1440),(680,1345)],'O',
  [(380,1400),(415,1175)],'P',
- [(790,1085)],'Q',
+ [(628,942)],'Q',     # 5: played west to east along the pond (was traced from the subdivision to the south)
  [(830,925),(1000,880)],'A',
  [(1110,885),(1060,1030)],'N',
  [(1230,1355)],'R',
@@ -22,7 +22,7 @@ HOLES0=[
  [(1575,860)],'B',
  [(1250,860),(1200,925),(1162,1045)],'N2',
  [(852,1222),(950,1295),(1040,1345)],'M',
- [(1000,1570),(1200,1700)],'J',
+ [(1003,1613),(1200,1700)],'J',   # 17: the tee south of the houses, where 18Birdies has it
  [(1450,1760),(1620,1690)],'H',
 ]
 import math
@@ -36,5 +36,5 @@ def _fit(pts,g,yds,maxgrow=1.35):
         if d<0: d=max(d,-(l-25))
         P[0]=[a[0]+ux*d,a[1]+uy*d]
     return [tuple(round(v) for v in p) for p in P[:-1]]
-NOEXT={7,16}  # hemmed in by trees/greens: keep the traced tee
+NOEXT={7,16,17}  # hemmed in by trees/greens/houses: keep the traced tee
 HOLES=[(PARS[i],[tuple(p) for p in HOLES0[2*i]] if i+1 in NOEXT else _fit(HOLES0[2*i],HOLES0[2*i+1],GOLD[i]),HOLES0[2*i+1]) for i in range(18)]
