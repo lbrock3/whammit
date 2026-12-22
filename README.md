@@ -41,6 +41,7 @@ Then open http://localhost:3000. To test multiplayer by yourself, open a second 
 | Putting line (Wuss only) | **L** | Show line |
 | Next hole (host) | **N** (or **Enter**) | Next hole button |
 | Chat | **T**, type, **Enter** | Chat button |
+| This list of keys, on screen | **?** | **Keys [?]** button under the hole card, or Menu |
 
 ### The screen
 

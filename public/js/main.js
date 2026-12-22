@@ -895,6 +895,7 @@ window.addEventListener("keydown", (e) => {
     else if (k === "k" || k === "K" || k === "Enter" || k === "Escape" || k === " " || k === "Spacebar") { e.preventDefault(); mullAskKeep(); }
     return;
   }
+  if (k === "?" || k === "/") { e.preventDefault(); toggleKeys(); return; }
   if (k === "t" || k === "T") { e.preventDefault(); openChat(); return; }
   if (k === " " || k === "Spacebar") { e.preventDefault(); if (!e.repeat) swingPress(); }
   else if (k === "ArrowUp" || k === "ArrowDown") { e.preventDefault(); changeClub(k === "ArrowUp" ? -1 : 1); }
@@ -912,7 +913,7 @@ window.addEventListener("keydown", (e) => {
   else if (k === "v" || k === "V") { if (myTurn()) renderView(); }
   else if (k === "Enter") nextHole();
   else if (k === "n" || k === "N") { if (S.state && S.state.phase === "hole_done") nextHole(); }
-  else if (k === "Escape") { if (S.swing.state === "back" || S.swing.state === "down") S.swing.reset(); else if (S.menuOpen) S.menuOpen = false; else if (S.showCard) S.showCard = false; else S.menuOpen = true; }
+  else if (k === "Escape") { if (S.swing.state === "back" || S.swing.state === "down") S.swing.reset(); else if (S.showKeys) S.showKeys = false; else if (S.menuOpen) S.menuOpen = false; else if (S.showCard) S.showCard = false; else S.menuOpen = true; }
 });
 
 canvas.addEventListener("pointerdown", (e) => {
@@ -1106,6 +1107,7 @@ function draw() {
   drawEarlyMull();
   if (st && !busy() && (S.showCard || st.phase === "hole_done" || st.phase === "round_done")) drawScorecard();
   if (S.menuOpen) drawMenu();
+  if (S.showKeys) drawKeys();
   // the chat window and typing box are page elements on top of the canvas: step aside for the menu
   const under = S.menuOpen ? "hidden" : "";
   if (chatWin.el.style.visibility !== under) { chatWin.el.style.visibility = under; chatLine.style.visibility = under; }
@@ -1176,6 +1178,46 @@ function drawHoleCard() {
   }
   hud(x, y, w, yy - y);
   S.cardBottom = yy;
+  // keyboard players: a small button under the card opens the list of keys (also ?)
+  if (!TOUCH) button("Keys  [?]", x, yy + 4, 64, 15, toggleKeys, true, S.showKeys ? "gold" : "dark");
+}
+
+// ---- the keyboard shortcuts, on screen (? or the Keys button)
+function toggleKeys() { S.showKeys = !S.showKeys; if (S.showKeys) S.menuOpen = false; play("tick"); }
+const KEYS = [
+  ["Swing", "Hold Space, let go for power, press at the snap line"],
+  ["Aim", "Click the view or the map; \u2190 / \u2192 nudge (Shift: fine)"],
+  ["Rotate 15\u00B0 left / right", "Q / E"],
+  ["Aim at the pin", "F"],
+  ["Change club", "\u2191 / \u2193"],
+  ["Draw / Straight / Fade / Chip", "D"],
+  ["High / Normal / Low", "H"],
+  ["Mulligan", "U"],
+  ["Keep shot", "K  (or Enter)"],
+  ["Next hole (host)", "N  (or Enter)"],
+  ["Hole map", "M"],
+  ["Green grid", "G"],
+  ["Putting line (Wuss)", "L"],
+  ["Redraw the view", "V"],
+  ["Scorecard", "Tab"],
+  ["Chat", "T, type, Enter"],
+  ["Menu", "Esc"],
+  ["Show / hide this list", "?"],
+];
+function drawKeys() {
+  const w = 380, rowH = 15, h = 44 + KEYS.length * rowH + 30, x = (SW - w) / 2, y = Math.max(8, (SH - h) / 2 - 10);
+  rrect(x, y, w, h, 4, "rgba(9,18,30,0.95)");
+  ctx.fillStyle = GOLD; ctx.fillRect(x, y, w, 3);
+  text("KEYBOARD SHORTCUTS", x + 12, y + 12, GOLD, FONT(8));
+  hud(x, y, w, h);
+  KEYS.forEach(([what, key], i) => {
+    const ry = y + 32 + i * rowH;
+    if (i % 2 === 0) { ctx.fillStyle = "rgba(255,255,255,0.04)"; ctx.fillRect(x + 8, ry - 3, w - 16, rowH); }
+    text(what, x + 14, ry, SUB, FONT(8, false));
+    if (i === 0 && S.swingStyle !== "links") key = "Space three times: start, power, snap line";
+    text(key, x + 150, ry, WHITE, FONT(8));
+  });
+  button("Close  [?]", x + w / 2 - 45, y + h - 26, 90, 18, toggleKeys, true, "gold");
 }
 
 // ---- top right: hole map (click it to aim)
@@ -1561,11 +1603,6 @@ function drawChatAndVoice() {
 
 // ---- menu popup
 function drawMenu() {
-  const w = 220, h = 400, x = (SW - w) / 2, y = 44;
-  rrect(x, y, w, h, 4, "rgba(9,18,30,0.95)");
-  ctx.fillStyle = GOLD; ctx.fillRect(x, y, w, 3);
-  text("MENU", x + 12, y + 12, GOLD, FONT(8));
-  hud(x, y, w, h);
   const canAim = myTurn() && S.swing.state === "idle";
   const rows = [
     ["Rotate left 15\u00B0  (Q)", () => rotateAim(-15), canAim],
@@ -1580,9 +1617,15 @@ function drawMenu() {
     [`Chat: ${S.chatStyle === "fade" ? "fading lines" : "text box window"}`, () => setChatStyle(S.chatStyle === "fade" ? "window" : "fade")],
     [`Swing: ${S.swingStyle === "links" ? "hold and release (Links 386)" : "three clicks"}`, () => setSwingStyle(S.swingStyle === "links" ? "three" : "links"), S.swing.state === "idle"],
     [`Power guide on the gauge: ${S.showGuide ? "on" : "off"}`, () => { S.showGuide = !S.showGuide; localStorage.setItem("fw386-guide", S.showGuide ? "1" : "0"); }, true],
+    ...(TOUCH ? [] : [["Keyboard shortcuts  (?)", toggleKeys]]),
     ["Leave the game", () => { S.menuOpen = false; leaveGame(); }],
     ["Close", () => { S.menuOpen = false; }],
   ];
+  const w = 220, h = 36 + rows.length * 26, x = (SW - w) / 2, y = Math.max(8, Math.min(44, SH - h - 8));
+  rrect(x, y, w, h, 4, "rgba(9,18,30,0.95)");
+  ctx.fillStyle = GOLD; ctx.fillRect(x, y, w, 3);
+  text("MENU", x + 12, y + 12, GOLD, FONT(8));
+  hud(x, y, w, h);
   rows.forEach(([l, fn, ok], i) => button(l, x + 12, y + 30 + i * 26, w - 24, 21, fn, ok !== false, i === rows.length - 1 ? "gold" : "dark"));
 }
 function toggleGraphics() {
