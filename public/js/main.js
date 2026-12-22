@@ -597,6 +597,13 @@ function drawWhiteBall(c, x, y, r) {
 // The green's grid (and its break) shows for putts and for chips and pitches onto the green:
 // any shot from within CHIP_GRID yards of the pin, whatever the club.
 const CHIP_GRID = 60;
+// the striped aiming pole (drag it on the ground, slope arrow at its foot): putts, and
+// chips and pitches from off the green within CHIP_GRID yards of the pin
+function poleMode(club, ball) {
+  if (isPutter(club)) return true;
+  if (!ball || !S.hole || S.hole.terrainAt(ball[0], ball[1]) === GREEN) return false;
+  return Math.hypot(S.hole.pin[0] - ball[0], S.hole.pin[1] - ball[1]) <= CHIP_GRID;
+}
 function gridWanted(club, ball) {
   if (!S.showGrid || !S.hole) return false;
   if (isPutter(club)) return true;
@@ -929,7 +936,7 @@ canvas.addEventListener("pointerdown", (e) => {
     return;
   }
   else if (S.hud.some(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)) return;   // tapped a panel
-  else if (isPutter(S.club) && groundAt(x, y)) {
+  else if (poleMode(S.club, S.state.players[S.state.turn].ball) && groundAt(x, y)) {
     placePole(x, y);
     S.dragPole = true;
     try { canvas.setPointerCapture(e.pointerId); } catch { /* fine */ }
@@ -1470,12 +1477,14 @@ function idealPower() {
   if (S.club === DEVASTATOR || (!putt && d > CLUBS[S.club][1] * 1.15)) return null;
   const shape = putt || (S.shape === 2 && S.club < 4) ? 0 : (S.shape || 0);
   const traj = trajOn();
-  const key = JSON.stringify([st.hole, p.ball, S.hole.pin, S.club, S.aimYaw.toFixed(3), shape, traj, st.wind]);
+  // a chip played to the pole: the power that gets it to the pole rather than the pin
+  const toPole = !putt && S.aimDist != null && poleMode(S.club, p.ball);
+  const key = JSON.stringify([st.hole, p.ball, S.hole.pin, S.club, S.aimYaw.toFixed(3), shape, traj, st.wind, toPole ? S.aimDist.toFixed(2) : 0]);
   const now = performance.now();
   if (key !== S.guideKey) { S.guideKey = key; S.guideAt = now; S.guide = undefined; }
   if (S.guide !== undefined) return S.guide;
   if (now - S.guideAt < 120) return null;            // wait for the aim to settle
-  const target = putt ? d + 0.4 : d, wind = putt ? [0, 0] : st.wind;
+  const target = putt ? d + 0.4 : toPole ? S.aimDist : d, wind = putt ? [0, 0] : st.wind;
   const reach = (pw) => {
     const r = simulateShot(S.hole, p.ball, S.aimYaw, S.club, pw, 0, wind, 0, shape, traj);
     if (r.outcome === "holed") return target;
@@ -1667,7 +1676,7 @@ function drawPuttLine() {
   text(msg, SW / 2, 123, "#bff0ff", FONT(9.5), "center");
 }
 
-// ---- aim marker (gold crosshair; striped pole when putting)
+// ---- aim marker (gold crosshair; striped pole when putting or chipping)
 function drawAimMarker() {
   const st = S.state;
   if (st.turn === null || S.anim) return;
@@ -1684,10 +1693,11 @@ function drawAimMarker() {
   const pr = S.cam.project(tx, ty, S.hole.heightAt(tx, ty), SW);
   if (!pr) return;
   const x = pr[0], y = Math.min(pr[1], VH - 4);
-  if (isPutter(club)) {
+  if (poleMode(club, p.ball)) {
+    const putt = isPutter(club);
     const ball = S.cam.project(bx, by, S.hole.heightAt(bx, by) + 0.02, SW);
     // with the putting line on, the curved roll replaces the straight aim line
-    if (ball && !(mine && S.showLine && lineAllowed())) {
+    if (ball && !(putt && mine && S.showLine && lineAllowed())) {
       ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(Math.max(-SW, Math.min(2 * SW, ball[0])), Math.min(ball[1], VH + 200)); ctx.lineTo(x, y); ctx.stroke();
     }
@@ -1698,9 +1708,9 @@ function drawAimMarker() {
       ctx.fillStyle = k % 2 ? "#ffffff" : "#e02828";
       ctx.fillRect(x - pw / 2, y - ph + ph * k / 8, pw, ph / 8 + 0.5);
     }
-    // distance from the ball to the pole
-    const pd = Math.hypot(tx - bx, ty - by) * 3;
-    const lbl = `${Math.round(pd)} ft`;
+    // distance from the ball to the pole: feet on a putt, yards on a chip
+    const pd = Math.hypot(tx - bx, ty - by);
+    const lbl = putt ? `${Math.round(pd * 3)} ft` : `${Math.round(pd)} yds`;
     const lw = textW(lbl, FONT(8)) + 10;
     rrect(x - lw / 2, y - ph - 16, lw, 13, 3, "rgba(9,18,30,0.8)");
     text(lbl, x, y - ph - 14, WHITE, FONT(8), "center");
