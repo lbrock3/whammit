@@ -1011,6 +1011,11 @@ function drawShapeButtons() {
   [[1, "High"], [0, "Normal"], [-1, "Low"]].forEach(([v, label], i) =>
     button(label, SW - 276, 318 + i * 22, 56, 18, () => setTraj(v), idle || (S.traj || 0) === v, (S.traj || 0) === v ? "gold" : "dark"));
 }
+// one tap points the shot straight at the flag (same as F)
+function drawPinButton() {
+  if (!myTurn()) return;
+  button("To pin", SW - 276, 318 + 3 * 22, 56, 18, facePin, S.swing.state === "idle", "dark");
+}
 function setTraj(v) { if (myTurn() && S.swing.state === "idle") { S.traj = v; clampAim(); sendAim(); play("tick"); } }
 function fireShot() {
   // send the raw snap-line miss; the server applies difficulty and overswing
@@ -1082,7 +1087,7 @@ function draw() {
       drawContourLegend();
       drawInfoStack();
       drawGauge();
-      drawShapeButtons();
+      drawShapeButtons(); drawPinButton();
     }
   }
   drawChatAndVoice();

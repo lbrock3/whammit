@@ -32,7 +32,7 @@ Then open http://localhost:3000. To test multiplayer by yourself, open a second 
 | High / Normal / Low trajectory | **H** cycles them | The buttons beside the gauge |
 | Aim | Click in the view, or click/drag on the hole map to place the aiming marker; **←/→** to nudge (hold Shift for fine) | Tap the view, or tap/drag on the map |
 | Rotate 15° left / right | **Q / E** | ↺ ↻ on the gauge |
-| Face the pin again | **F** | Menu |
+| Face the pin again | **F** | **To pin** button, Menu |
 | Take a mulligan (when allowed) | **U** | Mulligan button |
 | Change club | **↑/↓** | **+ / −** on the gauge |
 | Hole map / Scorecard / Green grid | **M** / **Tab** / **G** | Menu / Scorecard / Menu |
@@ -47,7 +47,7 @@ The look borrows from TV golf broadcasts and Links 2001:
 
 - **Top left:** the hole tag, the player who's up (difficulty, shot number, distance, score), and everyone else's score and status.
 - **Top right:** the hole map with every ball, the aim line and a small striped **aiming marker**. Click or drag on the map to put the marker exactly where you want the ball to go; the crosshair in the 3D view moves to the same spot, and other players see it. The **⤢** button opens a large top view for precise aiming (– shrinks it again).
-- **Rotate:** to hit out of the trees sideways or back toward the fairway, turn 15° at a time with **Q / E**, the ↺ ↻ buttons beside the gauge, or the Menu. The view turns with you, and other players' screens follow. **F** (or Menu → Face the pin) turns you back toward the hole.
+- **Rotate:** to hit out of the trees sideways or back toward the fairway, turn 15° at a time with **Q / E**, the ↺ ↻ buttons beside the gauge, or the Menu. The view turns with you, and other players' screens follow. **F**, the **To pin** button under Low/Fade, or Menu → Face the pin aims the shot straight at the flag.
 - **Bottom left:** a side-view picture from the ball up or down to the flag, with the rise or fall and the distance. On putts it splits the putt into thirds, like Links. Under it are the wind (speed plus "left to right, helping" in words) and your lie (and how much distance it costs).
 - **Bottom right:** the round swing gauge. The snap line is at the bottom, and power runs clockwise up the left side with 100% at about 2 o'clock, then the red overswing zone to 120%. Your club and its full distance are in the middle.
 - **Bottom center:** Chat, Voice, Scorecard and Menu.
