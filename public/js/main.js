@@ -1890,11 +1890,14 @@ function drawBallFlight() {
   const a = S.anim, path = a.path, i = Math.floor(a.i);
   const dev = a.m.club === DEVASTATOR;
   ctx.strokeStyle = dev ? "#ff6a00" : PCOL[a.pid % 8]; ctx.lineWidth = dev ? 2 : 1;
+  // hidden where the view is in front of it: behind a hill, a tree or a building, the trace and
+  // the ball aren't drawn (they come back if the ball flies out into view again)
+  const seen = (pr) => !(pr[0] >= 0 && pr[0] < SW && pr[1] >= 0 && pr[1] < VH) || depthAt(pr[0], pr[1]) >= pr[2] - 0.6;
   let prev = null;
   ctx.beginPath();
   for (let k = 0; k <= Math.min(i, path.length - 1); k++) {
     const pr = S.cam.project(path[k][0], path[k][1], path[k][2], SW);
-    if (!pr) { prev = null; continue; }
+    if (!pr || !seen(pr)) { prev = null; continue; }
     if (prev && k % 2 === 0) { ctx.moveTo(prev[0], prev[1]); ctx.lineTo(pr[0], pr[1]); }
     prev = pr;
   }
@@ -1903,8 +1906,8 @@ function drawBallFlight() {
     const [x, y, z] = path[i];
     const g = S.hole.inside(x, y) ? S.hole.heightAt(x, y) : z;
     const sh = S.cam.project(x, y, g, SW), pr = S.cam.project(x, y, z, SW);
-    if (sh && z - g > 0.3) { ctx.fillStyle = "#142814"; ctx.beginPath(); ctx.arc(sh[0], sh[1], 1.6, 0, 7); ctx.fill(); }
-    if (pr) drawWhiteBall(ctx, pr[0], pr[1], Math.max(1.6, 0.05 / pr[2] * S.cam.f));
+    if (sh && z - g > 0.3 && seen(sh)) { ctx.fillStyle = "#142814"; ctx.beginPath(); ctx.arc(sh[0], sh[1], 1.6, 0, 7); ctx.fill(); }
+    if (pr && seen(pr)) drawWhiteBall(ctx, pr[0], pr[1], Math.max(1.6, 0.05 / pr[2] * S.cam.f));
   }
 }
 
