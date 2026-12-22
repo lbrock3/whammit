@@ -103,12 +103,30 @@ for mx, my, th, r, k in [(54, 13, 19.0, 10.0, OAK)]:
 CHAIRS = [((50, 45), (1.0, 0.15), 4),    # behind the 9th green, under the big tree
           ((61, 10), (1.0, -0.4), 4)]    # at the foot of the big oak between the greens, over the pond toward the 18th green
 LAWN = (64, 9, 16 * YD)    # metres from the clubhouse centre, and its radius (yds)
-# ---- the clubhouse additions (metres from the clubhouse centre)
-OCTA = [(38 + 6.5 * math.cos(a), 2 + 6.5 * math.sin(a)) for a in np.arange(8) * math.pi / 4 + math.pi / 8]
-PORTICO = [(30, 60), (36, 60), (36, 69), (30, 69)]       # on the north building's east face
-CUPOLA = [(6, 66), (10, 66), (10, 70), (6, 70)]
-PUTTING = [(8, 18), (24, 16), (38, 22), (42, 32), (34, 42), (22, 38), (14, 44), (4, 38), (2, 26)]
-WALL, SHINGLE, WHITE = [232, 228, 214], [86, 90, 96], [242, 242, 238]
+# ---- the clubhouse complex, traced from Google's satellite view (metres from the clubhouse centre;
+# tools/data/woodland_clubhouse.json) and shaped from its 3D view and Street View:
+#  * the clubhouse: a big flat white roof with its rooftop units inside a steep grey cedar-shingle
+#    mansard band, white walls with tall windows; the octagonal pavilion with a pointed roof at
+#    the course end; the terrace on the course side with its pergolas, two lawn-bowling courts,
+#    the round fire-pit patio and patio umbrellas
+#  * the north building behind the 9th green: white, two storeys, a cluster of big hipped grey
+#    shingle roofs round a flat roof, a cupola, and pergolas along the front facing the putting green
+#  * the practice putting green between them
+CH = json.load(open(__file__.rsplit("/", 1)[0] + "/data/woodland_clubhouse.json"))
+PUTTING = CH["putting"]
+NORTH = [  # name, outline, eave (m), roof, ridge (m)
+    ("north building west wing", [(-15.5, 76.1), (-6.4, 78.2), (-3.9, 51.5), (-11.5, 53.3)], 6.5, "hip", 3.6),
+    ("north building centre", [(-6.1, 76.7), (20.6, 69.4), (16.1, 55.2), (3.3, 58.2)], 7.2, "flat", 0),
+    ("north building east wing", [(20.0, 71.8), (25.5, 70.9), (24.5, 59.4), (18.2, 60.9)], 6.5, "hip", 3.0),
+    ("north building pavilion", [(14.8, 60.0), (27.9, 59.4), (27.6, 50.3), (15.8, 50.3)], 6.3, "hip", 4.2),
+    ("north building south wing", [(-10.6, 53.3), (5.8, 56.4), (13.3, 40.0), (-8.2, 39.4)], 6.5, "hip", 4.0),
+]
+NORTH_PERGOLA = [(-6, 39.2), (11, 39.8), (11.3, 36.4), (-6, 35.8)]
+CUPOLA = [(19.9, 53.4), (23.5, 53.4), (23.5, 57.0), (19.9, 57.0)]
+OCTA = [(CH["octc"][0] + 5.3 * math.cos(a), CH["octc"][1] + 5.3 * math.sin(a)) for a in np.arange(8) * math.pi / 4 + math.pi / 8]
+WALL, SHINGLE, WHITE = [238, 238, 232], [124, 120, 112], [244, 244, 240]
+WOOD = [122, 92, 64]
+OLD = ("clubhouse", "north wing", "north wing (flat roof)", "sunroom", "portico", "cupola", "pavilion")
 
 done = []
 for n, f in frames.items():
@@ -143,22 +161,47 @@ for n, f in frames.items():
     if sites:
         site = sites[0]
         H = heights(h)
-        site["patches"] = [p for p in site["patches"] if p.get("kind") != "putting"] + [{"kind": "putting", "poly": m_to_hole(f, PUTTING)}]
-        site["buildings"] = [b for b in site["buildings"] if b.get("name") not in ("sunroom", "portico", "cupola")]
+        # the old terrace patch (traced from the winter aerial) gives way to the one from the satellite view
+        oc = m_to_hole(f, [(12, -30)])[0]
+        site["patches"] = [p for p in site["patches"] if not p.get("video") and p.get("kind") != "putting" and
+                           not (p.get("kind") == "deck" and math.hypot(sum(q[0] for q in p["poly"]) / len(p["poly"]) - oc[0],
+                                                                        sum(q[1] for q in p["poly"]) / len(p["poly"]) - oc[1]) < 12)]
+        circ = lambda c, r, k=16: [(c[0] + r * math.cos(2 * math.pi * i / k), c[1] + r * math.sin(2 * math.pi * i / k)) for i in range(k)]
+        site["patches"] += [{"kind": "deck", "poly": m_to_hole(f, CH["terrace"]), "video": 1},
+                            {"kind": "deck", "poly": m_to_hole(f, circ(CH["firepit"], 4.2)), "video": 1}] + \
+                           [{"kind": "putting", "poly": m_to_hole(f, c), "video": 1} for c in CH["courts"]] + \
+                           [{"kind": "putting", "poly": m_to_hole(f, PUTTING), "video": 1}]
+        old = {b.get("name"): b for b in site["buildings"]}
+        units = old.get("clubhouse", {}).get("units", [])
+        site["buildings"] = [b for b in site["buildings"] if b.get("name") not in OLD and not b.get("video")]
         site["buildings"] += [
-            {"name": "sunroom", "poly": m_to_hole(f, OCTA), "eave": 4.6 * YD, "roof": "hip", "ridge": 3.0 * YD,
-             "wall": WALL, "roofColor": [104, 88, 74], "storeys": 1, "texture": "siding"},
-            {"name": "portico", "poly": m_to_hole(f, PORTICO), "eave": 4.8 * YD, "roof": "gable", "ridge": 2.2 * YD, "open": True,
-             "post": 0.45, "roofColor": SHINGLE, "gableColor": WHITE, "wall": WHITE},
-            {"name": "cupola", "poly": m_to_hole(f, CUPOLA), "base": 8.6 * YD, "eave": 1.6 * YD, "roof": "hip", "ridge": 1.4 * YD,
-             "wall": WHITE, "roofColor": SHINGLE, "storeys": 1},
+            {"name": "clubhouse", "poly": m_to_hole(f, CH["outer"]), "eave": 7.4 * YD, "roof": "mansard", "ridge": 2.6 * YD, "inset": 2.6 * YD,
+             "miter": True, "wall": WALL, "roofColor": SHINGLE, "flatColor": WHITE, "storeys": 2, "texture": "siding", "units": units, "video": 1},
+            {"name": "pavilion", "poly": m_to_hole(f, OCTA), "eave": 5.0 * YD, "roof": "hip", "apex": True, "ridge": 4.6 * YD,
+             "wall": WALL, "roofColor": [112, 110, 106], "storeys": 1, "texture": "siding", "video": 1},
         ]
+        for name, poly, eave, roof, ridge in NORTH:
+            b = {"name": name, "poly": m_to_hole(f, poly), "eave": eave * YD, "roof": roof, "wall": WALL, "roofColor": SHINGLE if roof != "flat" else WHITE,
+                 "storeys": 2, "texture": "siding", "video": 1}
+            if roof == "flat": b["parapet"] = 0.4 * YD
+            else: b["ridge"] = ridge * YD
+            site["buildings"].append(b)
+        site["buildings"] += [
+            {"name": "cupola", "poly": m_to_hole(f, CUPOLA), "base": 9.6 * YD, "eave": 1.5 * YD, "roof": "hip", "apex": True, "ridge": 1.6 * YD,
+             "wall": WHITE, "roofColor": SHINGLE, "storeys": 1, "video": 1},
+            {"name": "pergola", "poly": m_to_hole(f, NORTH_PERGOLA), "eave": 2.8 * YD, "roof": "flat", "open": True, "post": 0.3,
+             "roofColor": WOOD, "postColor": WOOD, "wall": WOOD, "video": 1},
+        ] + [{"name": "pergola", "poly": m_to_hole(f, pg), "eave": 2.8 * YD, "roof": "flat", "open": True, "post": 0.3,
+              "roofColor": WOOD, "postColor": WOOD, "wall": WOOD, "video": 1} for pg in CH["pergolas"]]
         props = []
         for (cx, cy), (dx, dy), k in CHAIRS:
             at = m_to_hole(f, [(cx, cy)])[0]
             ahead = m_to_hole(f, [(cx + dx * 5, cy + dy * 5)])[0]
             props.append({"type": "chairs", "at": at, "face": [round(ahead[0] - at[0], 3), round(ahead[1] - at[1], 3)], "n": k, "gap": 1.3,
                           "z": round(ground(n, h, H, EX + cx, EY + cy), 2)})
+        for ux, uy in CH["umbrellas"]:
+            props.append({"type": "umbrella", "at": m_to_hole(f, [(ux, uy)])[0], "r": 1.5, "h": 2.6,
+                          "z": round(site["z"], 2), "color": [40, 68, 52]})
         site["props"] = props
     if changed or sites:
         done.append(f"hole {n}" + (f" ({changed} trees)" if changed else "") + (" (clubhouse)" if sites else ""))

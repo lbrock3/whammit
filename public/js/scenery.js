@@ -199,8 +199,10 @@ function buildFaces(sc) {
       // band of sloped roof round the edge up to a flat roof (b.inset in from the walls)
       const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length, cy = poly.reduce((a, p) => a + p[1], 0) / poly.length;
       const rad = poly.reduce((a, p) => a + Math.hypot(p[0] - cx, p[1] - cy), 0) / poly.length;
-      const s = b.roof === "hip" ? 0.38 : Math.max(0.4, 1 - (b.inset || 5) / rad);
-      const inner = poly.map(p => [cx + (p[0] - cx) * s, cy + (p[1] - cy) * s]), rz = top + b.ridge;
+      const s = b.roof === "hip" ? (b.apex ? 0.02 : 0.38) : Math.max(0.4, 1 - (b.inset || 5) / rad);
+      // a mansard on an irregular outline: the flat roof is the outline moved in by b.inset all
+      // round (mitred corners), so the sloped band is the same width everywhere
+      const inner = b.roof === "mansard" && b.miter ? insetPoly(poly, b.inset || 2, ccw) : poly.map(p => [cx + (p[0] - cx) * s, cy + (p[1] - cy) * s]), rz = top + b.ridge;
       roofTop = rz; unitArea = inner;      // rooftop units stand on the flat part, not the slopes
       for (let i = 0; i < poly.length; i++) {
         const j = (i + 1) % poly.length, a = poly[i], c = poly[j], d = inner[j], e = inner[i];
@@ -230,6 +232,20 @@ function buildFaces(sc) {
   return faces;
 }
 
+function insetPoly(poly, d, ccw) {
+  const n = poly.length, out = [];
+  for (let i = 0; i < n; i++) {
+    const a = poly[(i + n - 1) % n], b = poly[i], c = poly[(i + 1) % n];
+    const e1 = [b[0] - a[0], b[1] - a[1]], e2 = [c[0] - b[0], c[1] - b[1]];
+    const l1 = Math.hypot(...e1) || 1, l2 = Math.hypot(...e2) || 1;
+    // inward normals of the two edges
+    const n1 = ccw ? [-e1[1] / l1, e1[0] / l1] : [e1[1] / l1, -e1[0] / l1], n2 = ccw ? [-e2[1] / l2, e2[0] / l2] : [e2[1] / l2, -e2[0] / l2];
+    let m = [n1[0] + n2[0], n1[1] + n2[1]]; const ml = Math.hypot(...m) || 1; m = [m[0] / ml, m[1] / ml];
+    const k = Math.min(3 * d, d / Math.max(0.2, m[0] * n1[0] + m[1] * n1[1]));
+    out.push([b[0] + m[0] * k, b[1] + m[1] * k]);
+  }
+  return out;
+}
 // ---- small solid pieces: a box from 8 corners (bottom 4 then top 4, counter-clockwise)
 function hexa(c, color, faces) {
   const ctr = c.reduce((a, p) => [a[0] + p[0] / 8, a[1] + p[1] / 8, a[2] + p[2] / 8], [0, 0, 0]);
@@ -250,6 +266,20 @@ function post(x, y, w, z0, z1) {
 // props: { type: "chairs", at: [x, y], z, face: [dx, dy] (the way they look), n, gap, color }
 // Adirondack chairs: a low seat sloping back, wide flat arms and a tall slanted back
 function propFaces(p, faces) {
+  if (p.type === "umbrella") {
+    // a patio umbrella: a pole and an eight-sided canopy
+    const [x, y] = p.at, z = p.z, r = p.r || 1.4, top = z + (p.h || 2.5), col = p.color || [44, 70, 54];
+    hexa(post(x, y, 0.08, z, top), [200, 200, 196], faces);
+    const rim = [...Array(8)].map((_, i) => { const a = i * Math.PI / 4; return [x + Math.cos(a) * r, y + Math.sin(a) * r, top - 0.45]; });
+    for (let i = 0; i < 8; i++) {
+      const A = rim[i], B = rim[(i + 1) % 8], m = [(A[0] + B[0]) / 2 - x, (A[1] + B[1]) / 2 - y];
+      const l = Math.hypot(...m) || 1, nz = r / 0.45;
+      const nn = [m[0] / l, m[1] / l, nz / l * 0 + 1.2]; const nl = Math.hypot(...nn);
+      faces.push({ kind: "box", color: col, n: nn.map(v => v / nl), pts: [A, B, [x, y, top + 0.15]] });
+      faces.push({ kind: "box", color: col.map(v => v * 0.7), n: [0, 0, -1], pts: [B, A, [x, y, top - 0.3]] });
+    }
+    return;
+  }
   if (p.type !== "chairs") return;
   const fl = Math.hypot(...p.face) || 1, fx = p.face[0] / fl, fy = p.face[1] / fl;   // forward
   const sx = fy, sy = -fx;                                                            // to the chair's right
