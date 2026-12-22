@@ -664,6 +664,7 @@ function finishAnim() {
     text = isPutter(m.club) ? `${d(r.total)}` : `${d(r.carry)} in the air, ${d(r.total)} total`;
     if (r.hitTree) { lead = "Hit a tree! " + lead; play("tree"); }
     if (r.bounceOut) { lead = "Bounced out of the cup! " + lead; play("rattle"); }
+    if (r.relief) lead = "Off the cart path: free drop. " + lead;
     text += m.toPin >= 20 ? `  \u00B7  ${Math.round(m.toPin)} yds to pin` : `  \u00B7  ${Math.round(m.toPin * 3)} ft to pin`;
     if (m.scoreMsg) text += "  \u00B7  " + m.scoreMsg;
     if (m.tapIn) play("cup");
@@ -673,7 +674,7 @@ function finishAnim() {
 }
 
 // where the ball finished, for the message after a shot
-const LIE_PHRASE = ["In the rough", "In the fairway", "On the green", "In a bunker", "In the water", "On the tee", "On the fringe", "In the pine straw"];
+const LIE_PHRASE = ["In the rough", "In the fairway", "On the green", "In a bunker", "In the water", "On the tee", "On the fringe", "In the pine straw", "On the cart path"];
 
 // After your own shot, if you have a mulligan, hold the view where the ball stopped and
 // ask before moving on to the next shot.

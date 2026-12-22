@@ -18,7 +18,7 @@
 //    spins back) followed by rolling resistance set by the turf; greens use
 //    the stimpmeter.  Slopes pull the ball the whole way.
 
-import { ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, makeRng } from "./course.js";
+import { ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, CART, makeRng } from "./course.js";
 
 export const G = 10.73;                 // yd/s^2
 const DT = 1 / 90;                      // output sample spacing (s)
@@ -76,7 +76,7 @@ export const devBoost = (club, level) => (club === DEVASTATOR && level === 2 ? D
 export const SURFACE = {
   [TEE]: [1.00, 0, 0.010, 1.00], [FAIRWAY]: [1.00, 0, 0.012, 1.00], [FRINGE]: [0.90, 0, 0.012, 0.97],
   [GREEN]: [1.00, 0, 0.012, 1.00], [ROUGH]: [0.75, 1.5, 0.04, 0.86], [STRAW]: [0.75, 1.0, 0.06, 0.80],
-  [SAND]: [0.70, 2.0, 0.05, 0.68],
+  [SAND]: [0.70, 2.0, 0.05, 0.68], [CART]: [1.00, 0, 0.010, 1.00],
 };
 const lieOf = (t) => SURFACE[t] || SURFACE[ROUGH];
 
@@ -90,6 +90,7 @@ export const TURF = {
   [ROUGH]:   { give: 1.90, rest: 0.55, slide: 0.60, roll: 0.30 },
   [STRAW]:   { give: 1.60, rest: 0.60, slide: 0.55, roll: 0.32 },
   [SAND]:    { give: 3.20, rest: 0.15, slide: 0.90, roll: 0.95 },
+  [CART]:    { give: 0.70, rest: 0.95, slide: 0.22, roll: 0.045 },   // concrete: a big bounce and a long run
 };
 const turfOf = (t) => TURF[t] || TURF[ROUGH];
 // extra rolling resistance (fraction of g per yd/s above PLOW_FROM) for a ball that
@@ -556,6 +557,30 @@ function roll(hole, res, x, y, vx, vy, start, wx = null, wy = null, plow = false
   res.end = [x, y];
   res.lie = hole.terrainAt(x, y);
   res.total = Math.hypot(x - start[0], y - start[1]);
+  if (res.lie === CART) {                     // free relief: the nearest spot off the path, no nearer the hole
+    res.relief = "cart path";
+    res.end = cartRelief(hole, x, y);
+    res.lie = hole.terrainAt(...res.end);
+  }
+}
+
+export function cartRelief(hole, x, y) {
+  const [px, py] = hole.pin, d0 = Math.hypot(px - x, py - y);
+  const ok = (cx, cy) => { const t = hole.inside(cx, cy) ? hole.terrainAt(cx, cy) : null;
+    return t !== null && t !== CART && t !== WATER && t !== SAND && t !== GREEN && Math.hypot(px - cx, py - cy) >= d0 - 0.05; };
+  for (let r = 0.5; r <= 12; r += 0.5) {
+    let best = null;
+    for (let k = 0; k < 32; k++) {
+      const a = k * Math.PI / 16, cx = x + Math.cos(a) * r, cy = y + Math.sin(a) * r;
+      // a yard clear of the path's edge, so the stance is off it too
+      if (ok(cx, cy) && ok(cx + Math.cos(a) * 1, cy + Math.sin(a) * 1)) {
+        const dd = Math.hypot(px - cx, py - cy);
+        if (!best || dd < best[2]) best = [cx, cy, dd];
+      }
+    }
+    if (best) return [best[0] + (best[0] - x) / r, best[1] + (best[1] - y) / r];
+  }
+  return [x, y];
 }
 
 function putt(hole, start, yaw, power, accuracy, res, club = PUTTER) {
@@ -579,7 +604,7 @@ export function shotToWire(res) {
     path: pts.map(([a, b, c]) => [r2(a), r2(b), r2(c)]),
     end: res.end.map(v => Math.round(v * 1000) / 1000),
     outcome: res.outcome, penalty: res.penalty, carry: Math.round(res.carry * 10) / 10,
-    total: Math.round(res.total * 10) / 10, lie: res.lie, hitTree: res.hitTree, bounceOut: !!res.bounceOut,
+    total: Math.round(res.total * 10) / 10, lie: res.lie, hitTree: res.hitTree, bounceOut: !!res.bounceOut, relief: res.relief || undefined,
   };
 }
 

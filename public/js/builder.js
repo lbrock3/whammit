@@ -5,7 +5,7 @@
 // with a brush, move tees, pins and the hole's aiming corners, add, delete and reorder
 // holes, and look at the hole through the game's own camera.  Saving always writes a copy
 // (a copy can then be saved again in place); the server checks the builder password.
-import { Course, Hole, RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, TERRAIN_NAMES, BASE_COLORS,
+import { Course, Hole, RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, CART, TERRAIN_NAMES, BASE_COLORS,
          PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, PLANT_NAMES, colorRegion } from "/shared/course.js";
 import { RendererPlus } from "./render_plus.js";
 import { Camera, shotCamera } from "./render.js";
@@ -50,7 +50,7 @@ const PLANT_SIZES = {
   [SPRUCE]: [[8, 2.2], [12, 3], [17, 3.8]], [MAPLE]: [[8, 3.4], [12, 4.6], [16, 5.8]],
 };
 const PLAYING = new Set([FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE]);
-const PAINT_ORDER = [FAIRWAY, ROUGH, GREEN, FRINGE, SAND, WATER, TEE, STRAW];
+const PAINT_ORDER = [FAIRWAY, ROUGH, GREEN, FRINGE, SAND, WATER, TEE, STRAW, CART];
 
 // ------------------------------------------------------------ open / close / server
 export function openBuilder(opts) {
@@ -549,7 +549,7 @@ function plantSize(kind) {
 }
 function canPlant(kind, x, y) {
   const h = H(), t = h.terrainAt(x, y);
-  if (t === null || t === GREEN || t === TEE || t === WATER || t === SAND || t === FRINGE) return false;
+  if (t === null || t === GREEN || t === TEE || t === WATER || t === SAND || t === FRINGE || t === CART) return false;
   if (t === FAIRWAY && kind !== AZALEA) return false;
   return true;
 }

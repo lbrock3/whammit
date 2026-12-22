@@ -4,7 +4,7 @@
 // tree sprites with mipmaps.  Like the classic renderer it draws one still
 // picture per shot, so it can afford the extra work.
 
-import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, makeRng, greenRelief } from "/shared/course.js";
+import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, CART, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, makeRng, greenRelief } from "/shared/course.js";
 import { Renderer } from "./render.js";
 import { prepareScenery, sceneryGround, inClearing, drawScenery } from "./scenery.js";
 
@@ -31,6 +31,7 @@ const HAZE = [178, 199, 214];
 const ALBEDO = {
   [ROUGH]: [50, 102, 38], [FAIRWAY]: [84, 150, 56], [GREEN]: [92, 168, 68], [SAND]: [226, 212, 168],
   [WATER]: [40, 78, 112], [TEE]: [86, 154, 60], [FRINGE]: [72, 136, 50], [STRAW]: [124, 92, 56],
+  [CART]: [176, 172, 162],
 };
 
 const AZALEA_BLOOM = [[226, 58, 150], [236, 84, 92], [246, 236, 240]];

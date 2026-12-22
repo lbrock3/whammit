@@ -10,11 +10,12 @@
 // browser build the exact same hole.
 
 export const RES = 2;
-export const ROUGH = 0, FAIRWAY = 1, GREEN = 2, SAND = 3, WATER = 4, TEE = 5, FRINGE = 6, STRAW = 7;
-export const TERRAIN_NAMES = ["Rough", "Fairway", "Green", "Bunker", "Water", "Tee", "Fringe", "Pine straw"];
+export const ROUGH = 0, FAIRWAY = 1, GREEN = 2, SAND = 3, WATER = 4, TEE = 5, FRINGE = 6, STRAW = 7, CART = 8;   // CART: a cart path (free relief)
+export const TERRAIN_NAMES = ["Rough", "Fairway", "Green", "Bunker", "Water", "Tee", "Fringe", "Pine straw", "Cart path"];
 export const BASE_COLORS = [
   [44, 108, 36], [74, 158, 54], [92, 186, 70], [226, 210, 156],
   [38, 86, 168], [82, 166, 58], [64, 142, 48], [122, 92, 52],
+  [170, 166, 158],
 ];
 export const PINE = 0, OAK = 1, DOGWOOD = 2, AZALEA = 3, SPRUCE = 4, MAPLE = 5;   // azaleas are flowering bushes (Augusta); spruces are the planted evergreens of Midwest courses
 export const PLANT_NAMES = ["Pine", "Oak", "Dogwood", "Azalea", "Spruce", "Maple"];

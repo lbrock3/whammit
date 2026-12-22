@@ -3,10 +3,10 @@
 // widest part of the fairway as close to the pin as it can, with room for a slightly
 // mishit shot.  Water, the woods, bunkers and trees are avoided.  Returns
 // { yaw, power, end, dist } or null.
-import { ROUGH, FAIRWAY, GREEN, FRINGE, SAND, STRAW } from "./course.js";
+import { ROUGH, FAIRWAY, GREEN, FRINGE, SAND, STRAW, CART } from "./course.js";
 import { simulateShot } from "./physics.js";
 
-const LIE_SCORE = { [FAIRWAY]: 100, [GREEN]: 110, [FRINGE]: 105, [ROUGH]: 45, [STRAW]: 25, [SAND]: 5 };
+const LIE_SCORE = { [FAIRWAY]: 100, [GREEN]: 110, [FRINGE]: 105, [ROUGH]: 45, [STRAW]: 25, [SAND]: 5, [CART]: 40 };
 
 // how far from the landing spot the fairway (or green) carries on, in yards, up to 12
 function margin(hole, x, y) {
