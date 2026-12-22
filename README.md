@@ -28,7 +28,7 @@ Then open http://localhost:3000. To test multiplayer by yourself, open a second 
 |---|---|---|
 | Swing (Links 386 style, the default) | **Hold Space** for the backswing, **let go** to set power, **press** again at the snap line | Hold the round gauge, let go, tap at the snap line |
 | Swing (three clicks, Menu → Swing) | **Space**: start → set **power** → hit the **snap line** | Tap the round gauge three times |
-| Draw / Straight / Fade / Chip | **D** cycles them | The buttons beside the gauge |
+| Shot shape: Draw, Fade, Hook, Slice, Chip, Flop | **D** cycles them | The buttons beside the gauge |
 | High / Normal / Low trajectory | **H** cycles them | The buttons beside the gauge |
 | Aim | Click in the view, or click/drag on the hole map to place the aiming marker; **←/→** to nudge (hold Shift for fine) | Tap the view, or tap/drag on the map |
 | Rotate 15° left / right | **Q / E** | ↺ ↻ on the gauge |
@@ -44,6 +44,16 @@ Then open http://localhost:3000. To test multiplayer by yourself, open a second 
 | This list of keys, on screen | **?** | **Keys [?]** button under the hole card, or Menu |
 
 On a computer the buttons show their keys too: **Mulligan [U]** and **Keep shot [K]** after a shot, **Next hole [N]**, **Back to the clubhouse [Enter]** and **Close [Tab]** on the scorecard. A touch-screen laptop such as a Surface counts as a computer, and an iPad shows them as soon as you type on a keyboard.
+
+### Hook, slice and flop
+
+Beside Draw, Straight and Fade there are now the big curves and a lob:
+
+- **Hook**: starts well right of the aim line and bends hard left, lower and with less spin, so it runs out. About 15 yds of curve with a 7 iron, 20 with a driver.
+- **Slice**: starts left and peels away right, higher and with more spin, so it comes up a little short. About 20-30 yds of curve.
+- **Flop** (pitching, sand and lob wedges only): the face laid wide open, the ball pops almost straight up and lands soft and steep with very little run. A full flop carries about 57 yds with the pitching wedge, 40 with the sand wedge and 27 with the lob wedge; the gauge shows the reach.
+
+**D** cycles Straight, Draw, Fade, Hook, Slice, Chip, Flop (skipping any the club can't play). High/Low don't apply to chips and flops.
 
 ### Leon Mode
 

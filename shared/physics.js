@@ -234,12 +234,17 @@ export function suggestClub(dist, lie, hasDevastator = false, hole = null) {
 // more with long clubs (little spin loft) than with wedges.
 // shape: Links 386's Draw / Straight / Fade.  -1 = draw (starts right of the aim line and
 // curves back left), +1 = fade (starts left, curves right), 0 = straight.
+// Codes on the wire: -2 hook, -1 draw, 0 straight, 1 fade, 4 slice (2 chip, 3 worm burner, 5 flop).
+// A hook starts well right and bends hard left, low with less spin, so it runs; a slice starts
+// left and peels away right, higher with more spin, so it comes up short.
+export const HOOK = -2, SLICE = 4, FLOP = 5, WEDGE_MIN = 11;   // flops: pitching, sand and lob wedges
+export const curveOf = (shape) => shape === SLICE ? 3.6 : shape === HOOK ? -4.4 : Math.max(-1, Math.min(1, Math.round(shape) || 0));
 export const SHAPE_START = 1.8, SHAPE_TILT = 0.13;
 export const SIDEHILL = 1.0;
-export const CHIP_SPEED = 0.42;   // a full chip's ball speed, as a share of the club's full swing     // spin-axis tilt (rad) per unit of side slope
+export const CHIP_SPEED = 0.42, FLOP_SPEED = 0.62;   // a full chip's ball speed, as a share of the club's full swing     // spin-axis tilt (rad) per unit of side slope
 export function launchFor(club, accuracy, shape = 0) {
   const acc = Math.max(-45, Math.min(45, accuracy));
-  shape = Math.max(-1, Math.min(1, Math.round(shape) || 0));   // (2 = chip is handled before here)
+  shape = curveOf(shape);   // (2 = chip and 5 = flop are handled before here)
   const face = -acc * 0.20;                         // face angle to target, deg (+ = open/right)
   const path = -acc * 0.06;                         // club path follows a little
   const start = (0.8 * face + 0.2 * path - SHAPE_START * shape) * Math.PI / 180;
@@ -261,7 +266,8 @@ export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed
 
   if (shape === 3) return wormBurner(hole, start, yaw, power, accuracy, rng, res);
   const [name] = CLUBS[club];
-  if (shape === 2) traj = 0;                          // a chip has its own flight
+  if (shape === 2 || shape === FLOP) traj = 0;        // a chip or a flop has its own flight
+  if (shape === FLOP && club < WEDGE_MIN) shape = 0;
   traj = cleanTraj(traj);
   const tab = clubTable(traj)[club];
   let [spinMult, dLaunch, jitter, mult] = lieOf(lie);
@@ -271,13 +277,16 @@ export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed
   // Links 386's Chip: a short, low, punchy swing - the meter runs the same, but a full chip
   // only goes a third of the club's speed, launches lower and spins less, so it lands and runs.
   // Pick the distance with the club (a lob wedge chip barely rolls, a 7 iron chip runs).
-  const chip = shape === 2;
-  const f = chip ? CHIP_SPEED * Math.min(1.1, 0.82 + 0.03 * (13 - club)) * Math.sqrt(pwr) : speedFrac(club, pwr, traj);   // chip distance roughly follows the power
+  const chip = shape === 2, flop = shape === FLOP;
+  // the flop: the face laid wide open and a full, fast swing - the ball pops almost straight
+  // up, lands steep and soft and stops; about half the wedge's distance at full power
+  const f = chip ? CHIP_SPEED * Math.min(1.1, 0.82 + 0.03 * (13 - club)) * Math.sqrt(pwr) : flop ? FLOP_SPEED * Math.sqrt(pwr) : speedFrac(club, pwr, traj);   // chip distance roughly follows the power
   const v0 = tab.vFull * f;
-  const rpm = tab.rpm * f * spinMult * (chip ? 0.5 : 1) * (1 + rng.uniform(-0.04, 0.04));
-  const launch = (tab.launch + dLaunch) * (chip ? 0.75 : 1);
+  const curve = curveOf(shape), wild = Math.abs(curve) > 1.5;
+  const rpm = tab.rpm * f * spinMult * (chip ? 0.5 : flop ? 1.35 : 1) * (wild ? (curve > 0 ? 1.18 : 0.8) : 1) * (1 + rng.uniform(-0.04, 0.04));
+  const launch = flop ? Math.min(66, (tab.launch + dLaunch) * 1.75) : (tab.launch + dLaunch) * (chip ? 0.75 : 1) + (wild ? (curve > 0 ? 1.5 : -1.5) : 0);
 
-  let { start: off, tilt } = launchFor(club, chip ? accuracy * 0.5 : accuracy, chip ? 0 : shape);
+  let { start: off, tilt } = launchFor(club, chip ? accuracy * 0.5 : flop ? accuracy * 0.8 : accuracy, chip || flop ? 0 : shape);
   // Sidehill lies, as in Links 386: with the ball above your feet (ground rising to the right
   // of the aim line, for a right-hander) it draws; below your feet it fades.  About 3 yards
   // of curve on a 150-yard shot from a 4% side slope.

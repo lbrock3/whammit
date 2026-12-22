@@ -887,6 +887,7 @@ function changeClub(d) {
   const wasPutt = isPutter(S.club);
   const has = !!S.state.players[S.state.turn].devastator;
   do { S.club = (S.club + d + CLUBS.length) % CLUBS.length; } while (S.club === DEVASTATOR && !has);
+  if (!shapeOk(S.shape || 0)) S.shape = 0;       // a flop needs a wedge, a chip an iron
   if (wasPutt !== (isPutter(S.club))) {
     const p = S.state.players[S.state.turn];
     S.aimDist = isPutter(S.club) ? ballInfo(p).d : null;
@@ -968,8 +969,14 @@ window.addEventListener("keydown", (e) => {
   else if (k === "u" || k === "U") takeMulligan();
   else if (k === "Tab") { e.preventDefault(); S.showCard = !S.showCard; }
   else if (k === "l" || k === "L") { toggleLine(); }
-  else if (k === "d" || k === "D") { if (!isPutter(S.club)) setShape({ "0": -1, "-1": 1, "1": 2, "2": 0 }[String(S.shape || 0)]); }
-  else if (k === "h" || k === "H") { if (!isPutter(S.club) && S.shape !== 2) setTraj({ "0": 1, "1": -1, "-1": 0 }[String(S.traj || 0)]); }
+  else if (k === "d" || k === "D") {
+    // Straight -> Draw -> Fade -> Hook -> Slice -> Chip -> Flop -> Straight (skipping any this club can't play)
+    if (!isPutter(S.club)) {
+      const ring = [0, -1, 1, -2, 4, 2, 5].filter(v => shapeOk(v)), i = ring.indexOf(S.shape || 0);
+      setShape(ring[(i + 1) % ring.length]);
+    }
+  }
+  else if (k === "h" || k === "H") { if (!isPutter(S.club) && !ownFlight()) setTraj({ "0": 1, "1": -1, "-1": 0 }[String(S.traj || 0)]); }
   else if (k === "g" || k === "G") toggleGrid();
   else if (k === "v" || k === "V") { if (myTurn()) renderView(); }
   else if (k === "Enter") nextHole();
@@ -1057,27 +1064,35 @@ function update(dt) {
 // Links 386 shot types: Draw starts right of the aim line and curves back left, Fade the
 // opposite, Chip is a short low running shot (about 20 yards with a lob wedge, 50 with a
 // long iron at full power).  Picked per shot (D cycles them); every turn starts on Straight.
-const SHAPES = [[-1, "Draw"], [0, "Straight"], [1, "Fade"], [2, "Chip"]];
+// Hook and Slice are the big curves (a hook bends hard left and runs, a slice peels away right and
+// comes up short), and the Flop is a wedge laid wide open: it pops straight up and stops dead.
+const SHAPES = [[-2, "Hook"], [-1, "Draw"], [0, "Straight"], [1, "Fade"], [4, "Slice"], [2, "Chip"], [5, "Flop"]];
+const FLOP_REACH = (club) => ({ 11: 57, 12: 40, 13: 27 })[club] || 27;   // full-flop carry, yd
+const shapeOk = (v, club = S.club) => v === 2 ? club >= 4 : v === 5 ? club >= 11 && club <= 13 : true;
+const ownFlight = (club = S.club) => (S.shape === 2 && club >= 4) || (S.shape === 5 && shapeOk(5, club));
 const CHIP_REACH = (club) => Math.max(8, Math.min(25, 10 + (13 - club) * 1.3));   // full-chip carry, yd
 // the farthest the selected club can go: the aiming pole is never placed beyond it
 // the current player's Devastator level: 0, 1, or 2 for the Double Devastator
 const devLevel = () => (S.state && S.state.turn !== null && S.state.players[S.state.turn] ? S.state.players[S.state.turn].devastator || 0 : 0);
 // a club's full carry, with the Double Devastator's extra power
-const trajOn = (club = S.club) => !isPutter(club) && !(S.shape === 2 && club >= 4) ? (S.traj || 0) : 0;
+const trajOn = (club = S.club) => !isPutter(club) && !ownFlight(club) ? (S.traj || 0) : 0;
 const carryOf = (club) => Math.round(CLUBS[club][1] * devBoost(club, devLevel()) * trajCarry(trajOn(club)));
 function clubMax(club = S.club, shape = S.shape) {
   if (isPutter(club)) return putterReach(club, S.hole);
-  return shape === 2 && club >= 4 ? CHIP_REACH(club) : carryOf(club);
+  return shape === 2 && club >= 4 ? CHIP_REACH(club) : shape === 5 && shapeOk(5, club) ? FLOP_REACH(club) : carryOf(club);
 }
 function clampAim() { if (S.aimDist != null) S.aimDist = Math.min(S.aimDist, clubMax()); }
-function setShape(v) { if (myTurn() && S.swing.state === "idle") { S.shape = v === 2 && S.club < 4 ? 0 : v; clampAim(); sendAim(); play("tick"); } }
+function setShape(v) { if (myTurn() && S.swing.state === "idle") { S.shape = shapeOk(v) ? v : 0; clampAim(); sendAim(); play("tick"); } }
+const shotShape = () => isPutter(S.club) || !shapeOk(S.shape || 0) ? 0 : (S.shape || 0);
 function drawShapeButtons() {
   if (!myTurn() || isPutter(S.club) || leonNow()) return;
   const idle = S.swing.state === "idle";
-  SHAPES.filter(([v]) => v !== 2 || S.club >= 4).forEach(([v, label], i) =>
-    button(label, SW - 216, 318 + i * 22, 56, 18, () => setShape(v), idle || (S.shape || 0) === v, (S.shape || 0) === v ? "gold" : "dark"));
-  // trajectory: high / normal / low (not for chips)
-  if (S.shape === 2 && S.club >= 4) return;
+  // the column grows upward from the bottom row, level with Low / To pin
+  const list = SHAPES.filter(([v]) => shapeOk(v));
+  list.forEach(([v, label], i) =>
+    button(label, SW - 216, 318 + (i - (list.length - 4)) * 22, 56, 18, () => setShape(v), idle || (S.shape || 0) === v, (S.shape || 0) === v ? "gold" : "dark"));
+  // trajectory: high / normal / low (not for chips or flops)
+  if (ownFlight()) return;
   [[1, "High"], [0, "Normal"], [-1, "Low"]].forEach(([v, label], i) =>
     button(label, SW - 276, 318 + i * 22, 56, 18, () => setTraj(v), idle || (S.traj || 0) === v, (S.traj || 0) === v ? "gold" : "dark"));
 }
@@ -1090,7 +1105,7 @@ function setTraj(v) { if (myTurn() && S.swing.state === "idle") { S.traj = v; cl
 function fireShot() {
   // send the raw snap-line miss; the server applies difficulty and overswing
   S.socket.emit("shot", { pid: S.state.turn, club: S.club, yaw: S.aimYaw, power: S.swing.power / 100, accuracy: S.swing.acc,
-                          shape: isPutter(S.club) || (S.shape === 2 && S.club < 4) ? 0 : (S.shape || 0), traj: trajOn() });
+                          shape: shotShape(), traj: trajOn() });
   S.waitingShot = true; S.shotFired = true;
 }
 
@@ -1251,7 +1266,7 @@ const KEYS = [
   ["Rotate 15\u00B0 left / right", "Q / E"],
   ["Aim at the pin", "F"],
   ["Change club", "\u2191 / \u2193"],
-  ["Draw / Straight / Fade / Chip", "D"],
+  ["Shot shape", "D: Draw, Fade, Hook, Slice, Chip, Flop"],
   ["High / Normal / Low", "H"],
   ["Mulligan", "U"],
   ["Keep shot", "K  (or Enter)"],
@@ -1542,7 +1557,7 @@ function drawGauge() {
   for (const [dx, dy] of [[-4, -3], [1, -5], [4, 1], [-2, 3], [3, 6]]) { ctx.beginPath(); ctx.arc(cx - 9 + dx, cy + 6 + dy, 1.2, 0, 7); ctx.fill(); }
   const shown = sw.state === "back" ? sw.pos : sw.power;
   text(shown !== null ? `${Math.round(shown)}%` : "", cx + 19, cy - 1, shown > 100 ? "#ff8a7a" : GOLD, NUMF(11), "center");
-  text(leon ? "~150 yds" : isPutter(club) ? `${CLUBS[club][0].split(" ")[0]} \u00B7 ${Math.round(putterReach(club, S.hole) * 3)} ft` : `${carryOf(club)} yds`, cx + 19, cy + 12, SUB, FONT(6.5, false), "center");
+  text(leon ? "~150 yds" : isPutter(club) ? `${CLUBS[club][0].split(" ")[0]} \u00B7 ${Math.round(putterReach(club, S.hole) * 3)} ft` : `${myTurn() && (S.shape === 2 || S.shape === 5) ? Math.round(clubMax(club)) : carryOf(club)} yds`, cx + 19, cy + 12, SUB, FONT(6.5, false), "center");
   if (sw.acc !== null) {
     const win = (DIFF[st.players[st.turn].difficulty] || DIFF.normal).window;
     const word = Math.abs(sw.acc) <= win ? "PERFECT" : sw.acc > 0 ? "HOOK" : "SLICE";
@@ -1582,7 +1597,7 @@ function idealPower() {
   const dp = S.drivePlan;
   if (dp && p.strokes === 0 && dp.club === S.club && Math.abs(dp.yaw - S.aimYaw) < 1e-6 && (S.shape || 0) === 0 && !trajOn()) return Math.round(dp.power * 100);
   if (S.club === DEVASTATOR || (!putt && d > CLUBS[S.club][1] * 1.15)) return null;
-  const shape = putt || (S.shape === 2 && S.club < 4) ? 0 : (S.shape || 0);
+  const shape = putt ? 0 : shotShape();
   const traj = trajOn();
   // a chip played to the pole: the power that gets it to the pole rather than the pin
   const toPole = !putt && S.aimDist != null && poleMode(S.club, p.ball);
@@ -1797,7 +1812,7 @@ function drawAimMarker() {
   const club = mine ? S.club : (S.remoteClub ?? S.club);
   const d = Math.hypot(S.hole.pin[0] - bx, S.hole.pin[1] - by);
   const poleDist = mine ? S.aimDist : S.remoteAimDist;   // the spot picked on the map or green, if any
-  const full = mine && S.shape === 2 ? CHIP_REACH(club) : carryOf(club);   // a chip's full carry is short
+  const full = mine && S.shape === 2 ? CHIP_REACH(club) : mine && S.shape === 5 && shapeOk(5, club) ? FLOP_REACH(club) : carryOf(club);   // a chip's full carry is short
   const reach = !isPutter(club) ? Math.max(3, poleDist ?? Math.min(d, full)) : Math.max(0.5, poleDist ?? d);
   let tx = bx + Math.sin(yaw) * reach, ty = by + Math.cos(yaw) * reach;
   tx = Math.min(Math.max(tx, 0), S.hole.W - 1); ty = Math.min(Math.max(ty, 0), S.hole.L - 1);

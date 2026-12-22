@@ -203,9 +203,11 @@ export class Game {
     yaw = Number(yaw);
     if (!Number.isFinite(yaw)) yaw = 0;
     this.lastShot = { pid, ball: p.ball.slice(), lie: p.lie, strokes: p.strokes };
-    shape = isPutter(club) ? 0 : [-1, 0, 1, 2].includes(Math.round(Number(shape))) ? Math.round(Number(shape)) : 0;   // 2 = chip
+    // -2 hook, -1 draw, 0 straight, 1 fade, 4 slice, 2 chip, 5 flop
+    shape = isPutter(club) ? 0 : [-2, -1, 0, 1, 2, 4, 5].includes(Math.round(Number(shape))) ? Math.round(Number(shape)) : 0;
     if (shape === 2 && club < 4) shape = 0;          // chips are for irons and wedges
-    traj = isPutter(club) || shape === 2 ? 0 : cleanTraj(traj);   // -1 low, 0 normal, 1 high
+    if (shape === 5 && club < 11) shape = 0;         // flops are for the wedges
+    traj = isPutter(club) || shape === 2 || shape === 5 ? 0 : cleanTraj(traj);   // -1 low, 0 normal, 1 high
     const seed = Math.floor(this.rand() * 2 ** 30);
     let res, leon = false;
     if (this.leonShot(p)) {
