@@ -176,6 +176,9 @@ input:focus, select:focus { outline: 2px solid #F2C14E; outline-offset: 1px; }
 .bld-tools .btn { padding-left: 4px; padding-right: 4px; }
 .bld .btn.on { background: #F2C14E; color: #0E1B2C; }
 .bld-holeops { flex-wrap: wrap; }
+.bld-teerow { gap: 4px; }
+.bld-teerow .btn { flex: 1; padding-left: 4px; padding-right: 4px; font-size: .82em; }
+.bld-teeyds { margin: 0; font-size: .8em; color: #c9d4e3; }
 .bld-holeops .btn { flex: 1; padding-left: 4px; padding-right: 4px; }
 .bld-swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .bld-swatches button { border: 2px solid transparent; border-radius: 3px; padding: 14px 2px 3px; font-size: .72em; color: #fff; text-shadow: 0 1px 2px #000; cursor: pointer; }

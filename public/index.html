@@ -100,6 +100,7 @@
                 <li>Pick the <b>hole</b> above. Drag the map with the right mouse button (or the <b>Move map</b> tool) and zoom with the wheel or + and &minus;.</li>
                 <li><b>Trees</b>: <b>Pick</b> a tree to change its type or size, drag it somewhere else, or delete it. <b>Change type</b> brushes a new type over many trees at once. <b>Plant one</b>, <b>Plant a group</b> and <b>Remove</b> do what they say.</li>
                 <li><b>Buildings</b>: choose a house, shed, pavilion, chairs or an umbrella and click to place it. <b>Select</b> one to move it (drag), turn it, resize it, change its roof, storeys and colours, or delete it.</li>
+                <li><b>Tees</b> (Hole tab): choose a tee set, then <b>Move tee</b> or <b>Lay tee box</b> (a levelled box facing down the hole, sized with the brush slider). <b>New tee set</b>, <b>Rename</b> and <b>Delete set</b> change the course's sets; each set's yardage shows under them.</li>
                 <li><b>Terrain</b> paints fairway, rough, bunkers, water and so on; <b>Elevation</b> raises and lowers the ground.</li>
                 <li><b>Game cam here</b> (Hole tab) shows the game's view from any spot, to check your work.</li>
                 <li>Ctrl+Z undoes. Nothing changes in the game until you <b>save</b>: your version is saved as its own course, and the original stays as it is.</li>
@@ -117,8 +118,16 @@
                 <label class="grow">Hole name <input id="bld-name" maxlength="40"></label>
                 <label>Par <select id="bld-par"><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
               </div>
+              <label>Tees <select id="bld-teeset"></select></label>
+              <div class="row bld-teerow">
+                <button id="bld-teeadd" class="btn" title="Add a tee set to the course">New tee set</button>
+                <button id="bld-teeren" class="btn" title="Rename this tee set">Rename</button>
+                <button id="bld-teedel" class="btn" title="Delete this tee set from the course">Delete set</button>
+              </div>
+              <p id="bld-teeyds" class="bld-teeyds"></p>
               <div class="bld-tools">
                 <button data-tool="tee" class="btn">Move tee</button>
+                <button data-tool="teebox" class="btn">Lay tee box</button>
                 <button data-tool="pin" class="btn">Pins</button>
                 <button data-tool="corner" class="btn">Aim corners</button>
                 <button data-tool="camera" class="btn">Game cam here</button>

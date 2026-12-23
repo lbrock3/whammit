@@ -23,7 +23,8 @@ const B = {
 };
 
 const HELP = {
-  tee: "Click where the tee should be. Tees belong on a tee box.",
+  tee: "Click where the chosen tee set's tee should be (pick the set above). Tees belong on a tee box.",
+  teebox: "Click to lay a levelled tee box there, facing down the hole, and put the chosen set's tee on it. Trees on it are cleared. Use Brush size for its size; paint Tee box on the Terrain tab for other shapes.",
   pin: "Click on the green to add a hole location; click a flag to remove it. The game picks one for each round.",
   corner: "Aim corners bend the hole's line for doglegs (they set the yardage and where drives aim). Click to add one; click a corner to remove it.",
   camera: "Click anywhere to see the game's view from that spot toward the pin.",
@@ -42,10 +43,11 @@ const HELP = {
   bselect: "Click a building, chairs or umbrella to select it. Drag to move it; the buttons below turn it, resize it, change it or delete it. Delete key removes it.",
   pan: "Drag to move around the hole. The mouse wheel zooms.",
 };
+const TEE_COLOURS = { black: "#1b1b1b", blue: "#2f6fe0", white: "#ffffff", red: "#e0352b", green: "#2d9a3c", gold: "#e8b923", silver: "#c4c8cc", yellow: "#f2e14e", orange: "#f08a24", back: "#ffffff", regular: "#d8dde4" };
 const BRUSH_TOOLS = new Set(["paint", "raise", "lower", "smooth", "flatten", "group", "remove", "retype"]);
 const STRENGTH_TOOLS = new Set(["raise", "lower", "smooth", "flatten", "group"]);
 const TAB_OF = { tee: "hole", pin: "hole", corner: "hole", camera: "hole", paint: "terrain", shape: "terrain",
-                 raise: "elev", lower: "elev", smooth: "elev", flatten: "elev", plant: "plants", group: "plants", remove: "plants",
+                 teebox: "hole", raise: "elev", lower: "elev", smooth: "elev", flatten: "elev", plant: "plants", group: "plants", remove: "plants",
                  tpick: "plants", retype: "plants", bplace: "build", bselect: "build" };
 const FIRST_TOOL = { hole: "tee", terrain: "paint", elev: "raise", plants: "tpick", build: "bplace" };
 // [height, radius] for small / medium / large
@@ -133,6 +135,8 @@ async function loadForEdit(file) {
   msg(custom ? "This is a builder copy: Save changes updates it, or save another copy."
              : "Your changes are saved as a copy; the original course stays as it is.");
   fillHoleMenu();
+  B.teeSet = teeIds()[0];
+  fillTeeSets();
   setHole(0);
 }
 
@@ -183,7 +187,7 @@ function setTool(t) {
   if (typeof showSel === "function" && B.holes.length) showSel();
   for (const b of document.querySelectorAll("#bld-editor [data-tool]")) b.classList.toggle("on", b.dataset.tool === t);
   if (TAB_OF[t] && TAB_OF[t] !== B.tab) setTab(TAB_OF[t], true);
-  $("bld-brush").classList.toggle("hidden", !BRUSH_TOOLS.has(t));
+  $("bld-brush").classList.toggle("hidden", !BRUSH_TOOLS.has(t) && t !== "teebox");
   $("bld-strwrap").classList.toggle("hidden", !STRENGTH_TOOLS.has(t));
   $("bld-help").textContent = HELP[t] || "";
   $("bld-map").style.cursor = t === "pan" ? "grab" : "crosshair";
@@ -378,11 +382,19 @@ function draw() {
     g.fillStyle = "#F2C14E"; g.strokeStyle = "#0E1B2C"; g.lineWidth = 2;
     g.beginPath(); g.rect(px - 6, py - 6, 12, 12); g.fill(); g.stroke();
   }
-  // tee
-  const [tx, ty] = toPx(...h.tee);
-  g.fillStyle = "#fff"; g.strokeStyle = "#0E1B2C"; g.lineWidth = 2;
-  g.beginPath(); g.arc(tx, ty, 11, 0, 7); g.fill(); g.stroke();
-  g.fillStyle = "#0E1B2C"; g.font = "bold 13px Inter, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("T", tx, ty + 0.5);
+  // the tees: every set in its colour, the chosen one larger with its initial
+  const tees = teesOf(h), ids = teeIds();
+  for (const id of [...ids].reverse()) {
+    const q = tees[id]; if (!q) continue;
+    const [tx, ty] = toPx(...q), on = id === B.teeSet, col = TEE_COLOURS[id] || "#9aa6b6", rad = on ? 11 : 7;
+    g.fillStyle = col; g.strokeStyle = on ? "#F2C14E" : "#0E1B2C"; g.lineWidth = on ? 3 : 2;
+    g.beginPath(); g.arc(tx, ty, rad, 0, 7); g.fill(); g.stroke();
+    if (on) {
+      const light = ["white", "back", "regular", "silver", "yellow", "gold"].includes(id) || !TEE_COLOURS[id];
+      g.fillStyle = light ? "#0E1B2C" : "#fff"; g.font = "bold 12px Inter, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(teeName(id).charAt(0).toUpperCase(), tx, ty + 0.5);
+    }
+  }
   // pins
   h.pins.forEach((p, i) => {
     const [px, py] = toPx(...p);
@@ -416,6 +428,8 @@ function draw() {
 
 function info() {
   const h = H();
+  const tees = teesOf(h);
+  $("bld-teeyds").innerHTML = teeIds().map(id => tees[id] ? `<span style="color:${TEE_COLOURS[id] === "#1b1b1b" ? "#9aa6b6" : TEE_COLOURS[id] || "#c9d4e3"}">\u25CF</span> ${esc(teeName(id))} ${yardsFrom(h, tees[id])}` : "").filter(Boolean).join(" \u00B7 ") + " yds";
   const warn = [];
   const teeT = h.terrainAt(...h.tee);
   if (teeT === WATER || teeT === SAND || teeT === GREEN) warn.push(`The tee is in the ${TERRAIN_NAMES[teeT].toLowerCase()}.`);
@@ -449,7 +463,7 @@ function snapHole(e) {
   return { kind: "hole", e, height: h.height.slice(), terrain: h.terrain.slice(), colors: null,
            trees: h.trees.map(t => t.slice()), tee: h.tee.slice(), pins: h.pins.map(p => p.slice()),
            route: (h.route || []).map(p => p.slice()), par: h.par, name: h.name, touched: e.touched, grid: e.grid,
-           scenery: JSON.stringify(h.spec.scenery || []), scen: e.scen };
+           scenery: JSON.stringify(h.spec.scenery || []), scen: e.scen, tees: JSON.stringify(h.spec.tees || null), sets: JSON.stringify(B.spec.tee_sets || null) };
 }
 function snapList() { return { kind: "list", list: B.holes.slice(), cur: B.cur }; }
 function pushUndo(snap) {
@@ -458,6 +472,11 @@ function pushUndo(snap) {
   B.redo = [];
 }
 function restore(snap) {
+  if (snap.kind === "multi") {   // a change to every hole (tee sets): undo each, back to the hole that was showing
+    const cur = B.cur, now = { kind: "multi", snaps: snap.snaps.map(s => restore(s)) };
+    setHole(Math.min(cur, B.holes.length - 1));
+    return now;
+  }
   if (snap.kind === "list") {
     const now = snapList();
     B.holes = snap.list.slice();
@@ -471,6 +490,8 @@ function restore(snap) {
   h.tee = snap.tee; h.pins = snap.pins; h.pin = h.pins[0]; h.route = snap.route; h.par = snap.par; h.name = snap.name;
   e.touched = snap.touched; e.grid = snap.grid;
   if (snap.scenery !== undefined) { h.spec.scenery = JSON.parse(snap.scenery); e.scen = snap.scen; }
+  if (snap.tees !== undefined) { const t = JSON.parse(snap.tees); if (t) h.spec.tees = t; else delete h.spec.tees; }
+  if (snap.sets !== undefined) { const s = JSON.parse(snap.sets); if (s) B.spec.tee_sets = s; else delete B.spec.tee_sets; fillTeeSets(); }
   B.tsel = null; B.bsel = null; showSel();
   const k = B.holes.indexOf(e);
   if (k >= 0) {
@@ -630,7 +651,8 @@ function fillShape() {
 function clickTool(x, y) {
   const h = H(), p = [Math.round(x * 10) / 10, Math.round(y * 10) / 10], t = h.terrainAt(x, y), tool = B.tool;
   const near = (q, px) => Math.hypot(q[0] - x, q[1] - y) < Math.max(1.5, px / B.view.s);
-  if (tool === "tee") { pushUndo(snapHole(E())); h.tee = p; touch(); }
+  if (tool === "tee") { pushUndo(snapHole(E())); setTee(h, B.teeSet, p); touch(); }
+  else if (tool === "teebox") { layTeeBox(x, y); return; }
   else if (tool === "pin") {
     const k = h.pins.findIndex(q => near(q, 9));
     if (k >= 0) { if (h.pins.length === 1) return msg("A hole needs at least one pin."); pushUndo(snapHole(E())); h.pins.splice(k, 1); }
@@ -889,10 +911,11 @@ async function collectEdits() {
                   trees: h.trees.map(t => [t[0], t[1], t[2], t[3], t[4]]) };
     if (e.src === null) { out.width = h.W; out.length = h.L; }
     if (e.scen) out.scenery = h.spec.scenery || [];
+    out.tees = { ...teesOf(h), back: h.tee.slice() };
     if (e.grid || e.src === null) out.grid = await encodeGrid(h);
     holes.push(out);
   }
-  return { holes };
+  return { holes, tee_sets: B.spec.tee_sets || null };
 }
 
 async function save(overwrite) {
@@ -929,6 +952,91 @@ $("bld-delete").onclick = async () => {
 };
 
 function msg(t) { $("bld-msg").textContent = t; }
+
+// ------------------------------------------------------------ tee sets and tee boxes
+// spec.tee_sets: { id: name } longest first; each hole's spec.tees: { id: [x, y] } (plus back,
+// the hole's own tee, which is always the first set's).  A hole without a set plays it from its tee.
+const teeIds = () => Object.keys(B.spec.tee_sets || { back: "Back" });
+const teeName = (id) => ((B.spec.tee_sets || {})[id]) || (id === "back" ? "Back" : id.charAt(0).toUpperCase() + id.slice(1));
+function teesOf(h) {
+  const out = {}, s = h.spec.tees || {};
+  teeIds().forEach((id, k) => { out[id] = (k === 0 ? h.tee : s[id] || h.tee).slice(); });
+  return out;
+}
+function setTee(h, id, p) {
+  const tees = h.spec.tees || (h.spec.tees = {}), first = teeIds()[0];
+  if (id === first) {
+    const old = h.tee.slice();
+    for (const [k, q] of Object.entries(tees)) if (Array.isArray(q) && q[0] === old[0] && q[1] === old[1]) tees[k] = p.slice();   // sets sharing the tee move too
+    h.tee = p.slice(); tees.back = p.slice();
+  }
+  tees[id] = p.slice();
+}
+function yardsFrom(h, tee) {
+  const gc = (h.spec.green && h.spec.green.center) || h.pins[0];
+  const pts = [tee, ...(h.route || []).filter(q => Math.hypot(q[0] - tee[0], q[1] - tee[1]) >= 60), gc];
+  let y = 0; for (let k = 1; k < pts.length; k++) y += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
+  return Math.round(y);
+}
+function fillTeeSets() {
+  const ids = teeIds();
+  if (!ids.includes(B.teeSet)) B.teeSet = ids[0];
+  $("bld-teeset").innerHTML = ids.map((id, k) => `<option value="${id}">${esc(teeName(id))}${k === 0 ? " (the hole's tee)" : ""}</option>`).join("");
+  $("bld-teeset").value = B.teeSet;
+  $("bld-teedel").disabled = ids.length < 2 || B.teeSet === ids[0];
+}
+$("bld-teeset").onchange = () => { B.teeSet = $("bld-teeset").value; fillTeeSets(); if (B.tool !== "tee" && B.tool !== "teebox") setTool("tee"); draw(); };
+function allHolesUndo() { pushUndo({ kind: "multi", snaps: B.holes.map(snapHole) }); }
+$("bld-teeadd").onclick = () => {
+  const name = (prompt("Name of the new tee set (a colour, such as Gold or Red):", "") || "").trim().slice(0, 20);
+  if (!name) return;
+  const id = name.toLowerCase().replace(/[^a-z]/g, "").slice(0, 12);
+  if (id.length < 2 || id === "back" || teeIds().includes(id)) return msg("Pick a name of at least two letters that the course doesn't have yet.");
+  if (teeIds().length >= 9) return msg("Nine tee sets is the most.");
+  allHolesUndo();
+  // the new set starts on the shortest set's tees on every hole; move each one where it belongs
+  const last = teeIds().at(-1);
+  for (const e of B.holes) { const t = teesOf(e.hole)[last]; (e.hole.spec.tees ||= {})[id] = t; e.touched = true; }
+  B.spec.tee_sets = { ...(B.spec.tee_sets || { back: "Back" }), [id]: name };
+  B.teeSet = id; B.dirty = true; fillTeeSets(); setTool("tee"); draw();
+  msg(`Added ${name}. Its tee starts on the ${teeName(last)} tee on every hole: click to move it, or Lay tee box.`);
+};
+$("bld-teeren").onclick = () => {
+  const name = (prompt("New name for this tee set:", teeName(B.teeSet)) || "").trim().slice(0, 20);
+  if (!name) return;
+  allHolesUndo();
+  B.spec.tee_sets = { ...(B.spec.tee_sets || { back: "Back" }), [B.teeSet]: name };
+  for (const e of B.holes) e.touched = true;
+  B.dirty = true; fillTeeSets(); draw();
+};
+$("bld-teedel").onclick = () => {
+  const id = B.teeSet, ids = teeIds();
+  if (id === ids[0] || !confirm(`Delete the ${teeName(id)} tees from every hole of this course?`)) return;
+  allHolesUndo();
+  const sets = { ...B.spec.tee_sets }; delete sets[id]; B.spec.tee_sets = sets;
+  for (const e of B.holes) { if (e.hole.spec.tees) delete e.hole.spec.tees[id]; e.touched = true; }
+  B.teeSet = ids[0]; B.dirty = true; fillTeeSets(); draw();
+  msg(`Deleted the ${teeName(id)} tees.`);
+};
+function layTeeBox(x, y) {
+  const h = H(), t = h.terrainAt(x, y);
+  if (t === GREEN || t === WATER || t === SAND || t === FRINGE) return msg(`A tee box can't go on the ${TERRAIN_NAMES[t].toLowerCase()}.`);
+  pushUndo(snapHole(E()));
+  // facing down the hole: toward the first aim corner far enough away, or the green
+  const gc = (h.spec.green && h.spec.green.center) || h.pins[0];
+  const ahead = (h.route || []).find(q => Math.hypot(q[0] - x, q[1] - y) > 40) || gc;
+  const yaw = Math.atan2(ahead[0] - x, ahead[1] - y), fx = Math.sin(yaw), fy = Math.cos(yaw);
+  const L = Math.max(2.5, Math.min(12, brushR() * 1.6)), W = L * 0.8, z0 = h.heightAt(x, y);
+  const box = forCells(x, y, Math.hypot(L, W) + 1, (i) => {
+    const r = Math.floor(i / h.cols), c = i - r * h.cols, dx = (c + 0.5) / RES - x, dy = (r + 0.5) / RES - y;
+    const a = dx * fx + dy * fy, b = dx * fy - dy * fx, tt = h.terrain[i];
+    if (Math.abs(a) <= L && Math.abs(b) <= W && tt !== GREEN && tt !== WATER && tt !== FRINGE) { h.terrain[i] = TEE; h.height[i] = z0; }
+  });
+  clearTreesIn(q => q[4] !== AZALEA && Math.hypot(q[0] - x, q[1] - y) < Math.hypot(L, W) + q[3] * 0.5);
+  setTee(h, B.teeSet, [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+  touch(true); refresh(...box); draw();
+  msg(`Laid a tee box for the ${teeName(B.teeSet)} tees: ${yardsFrom(h, teesOf(h)[B.teeSet])} yds.`);
+}
 
 // ------------------------------------------------------------ trees: pick, change type, resize
 function sizeClass(q) {   // which of the kind's small / medium / large sizes this tree is nearest

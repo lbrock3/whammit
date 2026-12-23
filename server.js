@@ -217,6 +217,12 @@ function applyEdits(spec, edits) {
       const pins = e.pins.map(q => pt(q, W, L)).filter(Boolean).slice(0, 8);
       if (pins.length) h.pins = pins;
     }
+    if (e.tees && typeof e.tees === "object" && !Array.isArray(e.tees)) {   // every tee set's tee on this hole
+      const tees = {};
+      for (const [id, q] of Object.entries(e.tees).slice(0, 12)) { const t = /^[a-z]{2,12}$/.test(id) ? pt(q, W, L) : null; if (t) tees[id] = t; }
+      tees.back = h.tee.slice();
+      h.tees = tees;
+    }
     if (Array.isArray(e.route)) h.route = e.route.map(q => pt(q, W, L)).filter(Boolean).slice(0, 6);
     if (Array.isArray(e.trees)) {   // the hole's full list of trees and bushes: [x, y, height, radius, kind]
       h.extra_trees = e.trees.slice(0, 15000).map(t => {
@@ -247,7 +253,7 @@ function applyEdits(spec, edits) {
     if (h.tees) {
       // keep the tee sets in step: back is the hole's tee; each other set is measured the same way
       h.tees.back = h.tee.slice();
-      h.yardages = { ...(h.yardages || {}), back: h.yardage };
+      h.yardages = { back: h.yardage };
       for (const [id, r] of Object.entries(h.tees)) {
         if (id === "back" || !Array.isArray(r)) continue;
         const rp = [r, ...(h.route || []).filter(q => Math.hypot(q[0] - r[0], q[1] - r[1]) >= 60), h.green.center];
@@ -259,6 +265,12 @@ function applyEdits(spec, edits) {
   }
   if (!holes.length) throw new Error("A course needs at least one hole.");
   spec.holes = holes;
+  // the course's tee sets (id -> name, longest first), as the builder left them
+  if (edits.tee_sets && typeof edits.tee_sets === "object" && !Array.isArray(edits.tee_sets)) {
+    const sets = {};
+    for (const [id, name] of Object.entries(edits.tee_sets).slice(0, 9)) if (/^[a-z]{2,12}$/.test(id) && typeof name === "string" && name.trim()) sets[id] = name.trim().slice(0, 20);
+    if (Object.keys(sets).length) spec.tee_sets = sets;
+  }
   return spec;
 }
 async function builderApi(req, res, action) {
