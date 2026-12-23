@@ -2,7 +2,7 @@
 // shot so all players see exactly the same ball flight.
 
 import { useTees, Course, TERRAIN_NAMES } from "../shared/course.js";
-import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, TAP_INS, holeOrder, cleanSettings, DEFAULT_SETTINGS, mulligansLeft, LEON_CLUB } from "../shared/settings.js";
+import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, TAP_INS, holeOrder, cleanSettings, DEFAULT_SETTINGS, mulligansLeft, LEON_CLUB, matchResult } from "../shared/settings.js";
 import { simulateShot, shotToWire, MPH, CLUBS, DEVASTATOR, DRIVER, isPutter, devBoost, cleanTraj } from "../shared/physics.js";
 
 export const MAX_STROKES = 10;
@@ -182,8 +182,12 @@ export class Game {
     this.honors = this.players.slice()
       .sort((a, b) => (a.scores.at(-1) - b.scores.at(-1)) || (prev.get(a.id) - prev.get(b.id)))
       .map(p => p.id);
-    this.phase = this.pos >= this.order.length - 1 ? "round_done" : "hole_done";
+    this.phase = this.pos >= this.order.length - 1 || this.matchOver() ? "round_done" : "hole_done";
   }
+
+  // match play (never in tournament rounds): the round ends once the match is decided
+  matchOn() { return this.settings.scoring === "match" && this.condSeed === null; }
+  matchOver() { return this.matchOn() && matchResult(this.players, this.order.length).decided; }
 
   nextHole() {
     if (this.phase !== "hole_done") return false;

@@ -42,6 +42,7 @@ export const MULLIGAN_RULES = {
 export const SCORING = {
   stroke: { label: "Stroke play" },
   skins:  { label: "Skins" },
+  match:  { label: "Match play" },
 };
 
 // Tap-ins (gimmes): a ball that stops this close to the hole is knocked in for one more
@@ -93,7 +94,7 @@ export function cleanSettings(s = {}) {
 export const describeSettings = (s, withMulligans = true) =>
   `Wind: ${WIND_LEVELS[s.wind].label} \u00B7 Greens: ${GREEN_SPEEDS[s.greens].label} (stimp ${GREEN_SPEEDS[s.greens].stimp}), ${GREEN_FIRMNESS[s.firmness || "medium"].label.toLowerCase()}` +
   (withMulligans ? ` \u00B7 Mulligans: ${s.mulligans === "off" ? "none" : MULLIGAN_RULES[s.mulligans].label.toLowerCase()}` : "") +
-  (s.scoring === "skins" ? " \u00B7 Skins game" : "") +
+  (s.scoring === "skins" ? " \u00B7 Skins game" : s.scoring === "match" ? " \u00B7 Match play" : "") +
   (TAP_INS[s.tapins] && s.tapins !== "off" ? ` \u00B7 Tap-ins inside ${s.tapins} ft` : "") +
   (s.tees === "regular" ? " \u00B7 Regular tees" : "") +
   (s.leon === "off" ? " \u00B7 No Leon Mode" : "") +
@@ -116,6 +117,54 @@ export function skinsResult(players) {
     else holes.push({ winner: null, value: carry });
   }
   return { holes, totals, carry };
+}
+
+// Match play from the scorecards.  Two players: a singles match.  Four: four-ball, the first two
+// players against the last two, each side's better score counting on every hole.  Any other
+// number: everyone plays a match against everyone else (round robin), a point for each match
+// won and half for a halved one.  A hole goes to the lower score; equal scores halve it.  A
+// singles or four-ball match is over once a side is more holes up than there are holes left
+// (3 & 2), and is then marked decided so the round ends.  totalHoles: holes in the round.
+export function matchResult(players, totalHoles) {
+  const n = players.length;
+  const name = (ids) => ids.map(i => players[i].name).join(" & ");
+  const sideScore = (ids, h) => { const sc = ids.map(i => players[i].scores[h]).filter(v => v !== undefined); return sc.length ? Math.min(...sc) : null; };
+  const played = Math.max(0, ...players.map(p => p.scores.length));
+  if (n === 2 || n === 4) {
+    const sides = n === 2 ? [[0], [1]] : [[0, 1], [2, 3]];
+    const holes = [];   // per hole: { winner: 0 | 1 | null, lead } where lead > 0 is side 0 up
+    let lead = 0, decidedAt = null;
+    for (let h = 0; h < played && decidedAt === null; h++) {
+      const a = sideScore(sides[0], h), b = sideScore(sides[1], h);
+      const winner = a === null || b === null || a === b ? null : a < b ? 0 : 1;
+      lead += winner === 0 ? 1 : winner === 1 ? -1 : 0;
+      holes.push({ winner, lead });
+      const left = totalHoles - (h + 1);
+      if (Math.abs(lead) > left) decidedAt = h;
+    }
+    const thru = holes.length, left = totalHoles - thru, up = Math.abs(lead), leader = lead > 0 ? 0 : 1;
+    const names = sides.map(name);
+    let status, result = null;
+    if (decidedAt !== null && left > 0) result = status = `${names[leader]} win${sides[leader].length > 1 ? "" : "s"} ${up} & ${left}`;
+    else if (thru >= totalHoles) result = status = lead === 0 ? "Match halved" : `${names[leader]} win${sides[leader].length > 1 ? "" : "s"} ${up} up`;
+    else if (!thru) status = "All square";
+    else status = lead === 0 ? `All square thru ${thru}` : `${names[leader]} ${up} up thru ${thru}${up === left ? " (dormie)" : ""}`;
+    return { kind: n === 2 ? "singles" : "fourball", sides, names, holes, lead, decided: result !== null, status, result };
+  }
+  // round robin: every pair's match over the holes played
+  const rec = players.map(() => ({ w: 0, h: 0, l: 0 }));
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    let lead = 0;
+    for (let h = 0; h < played; h++) {
+      const a = players[i].scores[h], b = players[j].scores[h];
+      if (a !== undefined && b !== undefined && a !== b) lead += a < b ? 1 : -1;
+    }
+    if (lead > 0) { rec[i].w++; rec[j].l++; } else if (lead < 0) { rec[j].w++; rec[i].l++; } else { rec[i].h++; rec[j].h++; }
+  }
+  const pts = rec.map(r => r.w + r.h / 2);
+  const order = players.map((p, i) => i).sort((a, b) => pts[b] - pts[a]);
+  const status = order.map(i => `${players[i].name} ${pts[i]} pt${pts[i] === 1 ? "" : "s"} (${rec[i].w}-${rec[i].h}-${rec[i].l})`).join("    ");
+  return { kind: "robin", records: rec, points: pts, decided: false, status, result: played >= totalHoles ? status : null };
 }
 
 // Mulligans a player has left on this hole, given what they've used.

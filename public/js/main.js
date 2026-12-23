@@ -1,7 +1,7 @@
 // Just Tap It In browser client.
 import { Course, useTees, GREEN, FRINGE, SAND, TEE, TERRAIN_NAMES, BASE_COLORS } from "/shared/course.js";
 import { CLUBS, PUTTER, DEVASTATOR, DOUBLE_BOOST, devBoost, TRAJ, trajCarry, SURFACE, suggestClub, suggestClubFor, suggestPutter, sideSlope, upSlope, isPutter, putterReach, simulateShot } from "/shared/physics.js";
-import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, MULLIGAN_RULES, SCORING, TAP_INS, HOLE_SETS, cleanSettings, describeSettings, mulligansLeft, skinsResult } from "/shared/settings.js";
+import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, MULLIGAN_RULES, SCORING, TAP_INS, HOLE_SETS, cleanSettings, describeSettings, mulligansLeft, skinsResult, matchResult } from "/shared/settings.js";
 import { findPuttLine } from "/shared/puttline.js";
 import { planDrive } from "/shared/drive_plan.js";
 const DEV_RED = "#e01818";
@@ -450,8 +450,13 @@ function showLobby(info) {
   $("lobby-course-wrap").classList.toggle("hidden", !canSet);
   if (canSet) { $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-firm").value = conds.firmness; $("lobby-mull").value = conds.mulligans; $("lobby-scoring").value = conds.scoring; $("lobby-tapins").value = conds.tapins; $("lobby-holes").value = conds.holes; $("lobby-tees").value = conds.tees; $("lobby-leon").value = conds.leon; }
   if (canSet) drawPick(conds, info.courseFile); else $("lobby-pick").classList.add("hidden");
-  $("lobby-course-name").textContent = canSet ? (conds.mulligans !== "off" ? "Rounds with mulligans are just for fun. For an official card, play a tournament round." : "")
-    : `Course: ${info.courseName} \u00B7 ${describeSettings(conds)}`;
+  const ps = info.players, nP = ps.length;
+  const matchNote = conds.scoring !== "match" || tour ? "" :
+    nP === 2 ? `Match play: ${ps[0].name} v ${ps[1].name}, hole by hole. The round ends when the match is decided.` :
+    nP === 4 ? `Four-ball match play: ${ps[0].name} & ${ps[1].name} v ${ps[2].name} & ${ps[3].name} (each side's better ball counts). The round ends when the match is decided.` :
+    nP < 2 ? "Match play needs at least two players." : "Match play: everyone plays a match against everyone else, a point for each match won.";
+  $("lobby-course-name").textContent = canSet ? [matchNote, conds.mulligans !== "off" ? "Rounds with mulligans are just for fun. For an official card, play a tournament round." : ""].filter(Boolean).join(" ")
+    : `Course: ${info.courseName} \u00B7 ${describeSettings(conds)}${matchNote ? ". " + matchNote : ""}`;
   $("lobby-tour").classList.toggle("hidden", !tour);
   if (tour) $("lobby-tour").textContent = `Official round in ${tour.name} (${tour.code}). The tournament host set the course and conditions, and every card goes on the leaderboard as you play. Friends can join this round with the game code above.`;
   if (S.isHost) $("lobby-course").value = info.courseFile;
@@ -1260,6 +1265,14 @@ function drawHoleCard() {
     });
     yy += others.length * 13 + 6;
   }
+  const match = matchNow(st);
+  if (match) {   // the match so far, under the players
+    let m = match.kind === "robin" ? match.status : `Match: ${match.status}`;
+    while (textW(m, FONT(7.5)) > w - 16 && m.length > 10) m = m.slice(0, -2);
+    ctx.fillStyle = "rgba(242,193,78,0.92)"; ctx.fillRect(x, yy, w, 15);
+    text(m, x + w / 2, yy + 3.5, INK, FONT(7.5), "center");
+    yy += 15;
+  }
   if (cur && cur.devastator) {
     ctx.fillStyle = "rgba(200,30,20,0.9)"; ctx.fillRect(x, yy, w, 15);
     text(cur.devastator === 2 ? "★★ DOUBLE DEVASTATOR UNLOCKED (+15% POWER)" : "★ DEVASTATOR UNLOCKED THIS HOLE", x + w / 2, yy + 3.5, WHITE, FONT(7.5), "center");
@@ -1965,19 +1978,27 @@ function drawBallFlight() {
   }
 }
 
+// match play in this round (never in tournament rounds), or null
+function matchNow(st) {
+  if (!st || !st.settings || st.settings.scoring !== "match" || st.tournament || st.players.length < 2) return null;
+  return matchResult(st.players, (st.holes || []).length || st.pars.length);
+}
+
 // ---- scorecard (navy + gold), with the next-hole button under it
 function drawScorecard() {
   const st = S.state, n = st.pars.length, players = st.players;
   const blocks = Math.ceil(n / 9), cols = Math.min(n, 9), cw = 30, rh = 18;
   const skins = st.settings && st.settings.scoring === "skins" && !st.tournament ? skinsResult(players) : null;
-  const extra = skins ? 1 : 0;
-  const w = 104 + cols * cw + 46, h = 34 + blocks * (rh * (players.length + 2 + extra) + 8) + 22 + (skins ? 14 : 0);
+  const match = matchNow(st), mrow = match && match.kind !== "robin";
+  const extra = skins || mrow ? 1 : 0;
+  const w = 104 + cols * cw + 46, h = 34 + blocks * (rh * (players.length + 2 + extra) + 8) + 22 + (skins || match ? 14 : 0);
   const bx = (SW - w) / 2, byy = Math.max(70, (SH - h) / 2 - 30);
   rrect(bx, byy, w, h, 4, "rgba(9,18,30,0.95)");
   ctx.fillStyle = GOLD; ctx.fillRect(bx, byy, w, 3);
   text(`SCORECARD · ${st.courseName.toUpperCase()}`, bx + 12, byy + 11, GOLD, FONT(8));
   if (st.tournament) text(`OFFICIAL · ${st.tournament.name.toUpperCase()}`, bx + w - 12, byy + 11, WHITE, FONT(7), "right");
   else if (skins) text("SKINS GAME", bx + w - 12, byy + 11, WHITE, FONT(7), "right");
+  else if (match) text(match.kind === "singles" ? "MATCH PLAY" : match.kind === "fourball" ? `FOUR-BALL: ${match.names[0].toUpperCase()} v ${match.names[1].toUpperCase()}` : "MATCH PLAY · EVERYONE v EVERYONE", bx + w - 12, byy + 11, WHITE, FONT(7), "right");
   else if (st.settings && st.settings.mulligans !== "off")
     text(`Mulligans: ${players.map(p => `${p.name} ${p.mulligans || 0}`).join(", ")}`, bx + w - 12, byy + 11, SUB, FONT(7, false), "right");
   hud(bx, byy, w, h);
@@ -1997,6 +2018,7 @@ function drawScorecard() {
       const yy = y + rh * (i + 2);
       ctx.fillStyle = PCOL[p.id % 8]; ctx.beginPath(); ctx.arc(x0 + 4, yy + 8, 3.5, 0, 7); ctx.fill();
       text(p.name.slice(0, 12), x0 + 12, yy + 4, p.connected ? WHITE : "#7b8798", FONT(8, false));
+      if (match && match.kind === "fourball") text(match.sides[0].includes(p.id) ? "A" : "B", x0 + 84, yy + 4, SUB, FONT(7, false), "right");
       let tot = 0;
       holes.forEach((hi, j) => {
         const x = x0 + 92 + j * cw;
@@ -2023,6 +2045,20 @@ function drawScorecard() {
       });
       y += rh;
     }
+    if (mrow) {   // the match after each hole: who's up and by how much (in the leading side's colour), AS when level
+      const yy = y + rh * (players.length + 2);
+      text("Match", x0 + 12, yy + 4, GOLD, FONT(8));
+      holes.forEach((hi, j) => {
+        const r = match.holes[hi], x = x0 + 92 + j * cw;
+        if (!r) return;
+        if (r.lead === 0) { text("AS", x + cw / 2, yy + 4, SUB, FONT(7.5), "center"); return; }
+        const side = r.lead > 0 ? 0 : 1;
+        ctx.fillStyle = PCOL[match.sides[side][0] % 8]; ctx.beginPath(); ctx.arc(x + cw / 2, yy + 8, 7, 0, 7); ctx.fill();
+        text(`${Math.abs(r.lead)}\u2191`, x + cw / 2, yy + 4, INK, FONT(7.5), "center");
+        if (r.winner !== null) { ctx.strokeStyle = WHITE; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x + cw / 2, yy + 8, 8.5, 0, 7); ctx.stroke(); }
+      });
+      y += rh;
+    }
     y += rh * (players.length + 2) + 8;
   }
   if (skins) {
@@ -2034,6 +2070,10 @@ function drawScorecard() {
     text(msg, bx + 12, byy + h - 30, WHITE, FONT(8));
     const order = players.slice().sort((a, b) => skins.totals[b.id] - skins.totals[a.id]);
     text(order.map(p => `${p.name} ${skins.totals[p.id]}`).join("    ") + (skins.carry && !done ? `    (${skins.carry} riding)` : ""), bx + 12, byy + h - 16, GOLD, FONT(8));
+  } else if (match) {
+    const done = st.phase === "round_done";
+    text(done && match.result ? `Final: ${match.result}` : match.status, bx + 12, byy + h - 30, WHITE, FONT(8.5));
+    text(players.map(p => `${p.name} ${scoreStr(relScore(st, p))}`).join("    "), bx + 12, byy + h - 16, GOLD, FONT(8));
   } else
   text(players.map(p => `${p.name} ${scoreStr(relScore(st, p))}`).join("    "), bx + 12, byy + h - 16, GOLD, FONT(8));
   // what happens next
