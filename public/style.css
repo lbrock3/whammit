@@ -167,6 +167,18 @@ input:focus, select:focus { outline: 2px solid #F2C14E; outline-offset: 1px; }
 .bld-colors button { width: 22px; height: 22px; border-radius: 3px; border: 2px solid rgba(255,255,255,.25); cursor: pointer; padding: 0; }
 .bld-colors button.on { border-color: #F2C14E; }
 #bld-presets .btn { font-size: .82em; }
+.bld-photo { border: 1px solid rgba(242,193,78,.45); border-radius: 3px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+.bld-photo[open] { display: flex; }
+.bld-photo summary { cursor: pointer; color: #F2C14E; font-weight: 600; }
+.bld-photo > * + * { margin-top: 6px; }
+.bld-photo-help { margin: 0; font-size: .8em; color: #c9d4e3; }
+.bld-photo input[type=file] { font-size: .8em; max-width: 100%; color: #c9d4e3; }
+.bld-pbg, .bld-prange { font-size: .82em; color: #c9d4e3; display: flex; gap: 6px; align-items: center; }
+.bld-prange input { flex: 1; }
+#bld-pview { width: 100%; height: auto; border-radius: 3px; background: repeating-conic-gradient(#3a4656 0% 25%, #2a3442 0% 50%) 50% / 16px 16px; display: block; }
+.bld-popts { flex-wrap: wrap; gap: 6px; }
+.bld-popts label { font-size: .82em; }
+.bld-popts input[type=number] { width: 60px; }
 .bld-tabs .btn.on { background: #2d4a6e; color: #fff; border-color: #F2C14E; }
 .bld-pane { display: none; flex-direction: column; gap: 7px; border: 1px solid rgba(255,255,255,.12); border-radius: 3px; padding: 8px; }
 .bld-pane.on { display: flex; }

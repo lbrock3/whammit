@@ -228,7 +228,11 @@ function applyEdits(spec, edits) {
       h.extra_trees = e.trees.slice(0, 15000).map(t => {
         const q = pt(t, W, L);
         if (!q) return null;
-        return [q[0], q[1], Math.round((num(t[2], 0.5, 40) ?? 18) * 10) / 10, Math.round((num(t[3], 0.5, 9) ?? 3) * 10) / 10, Number.isInteger(t[4]) && t[4] >= 0 && t[4] <= 8 ? t[4] : 0];
+        const kind = Number.isInteger(t[4]) && t[4] >= 0 && t[4] <= 9 ? t[4] : 0;
+        if (kind === 9 && !/^p[a-z0-9]{3,12}$/.test(String(t[5]))) return null;   // a photo object needs its picture
+        const out = [q[0], q[1], Math.round((num(t[2], 0.1, 40) ?? 18) * 10) / 10, Math.round((num(t[3], 0.1, 9) ?? 3) * 10) / 10, kind];
+        if (kind === 9) out.push(String(t[5]));
+        return out;
       }).filter(Boolean);
       h.trees = { ...(h.trees || {}), random: false };   // every tree is now listed, so none are grown
     }
@@ -265,6 +269,15 @@ function applyEdits(spec, edits) {
   }
   if (!holes.length) throw new Error("A course needs at least one hole.");
   spec.holes = holes;
+  // pictures for photo objects: small PNG / WebP data URLs, only the ones a hole still uses
+  if (edits.images && typeof edits.images === "object" && !Array.isArray(edits.images)) {
+    const used = new Set(holes.flatMap(h => (h.extra_trees || []).filter(t => t[4] === 9).map(t => t[5])));
+    const imgs = {};
+    for (const [id, url] of Object.entries(edits.images).slice(0, 200))
+      if (used.has(id) && /^p[a-z0-9]{3,12}$/.test(id) && typeof url === "string" && url.length < 400000 && /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(url)) imgs[id] = url;
+    for (const h of holes) if (h.extra_trees) h.extra_trees = h.extra_trees.filter(t => t[4] !== 9 || imgs[t[5]]);
+    if (Object.keys(imgs).length) spec.images = imgs; else delete spec.images;
+  }
   // the course's tee sets (id -> name, longest first), as the builder left them
   if (edits.tee_sets && typeof edits.tee_sets === "object" && !Array.isArray(edits.tee_sets)) {
     const sets = {};

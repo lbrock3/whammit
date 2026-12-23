@@ -11,6 +11,7 @@ import { unlockAudio, play } from "./audio.js";
 import { Voice } from "./voice.js";
 import { ChatWindow } from "./chatwin.js";
 import { openBuilder } from "./builder.js";
+import { loadPhotos } from "./photos.js";
 
 const voice = new Voice();
 window.__voiceRef = voice;   // for debugging
@@ -508,6 +509,7 @@ async function loadCourse(file) {
   if (!courseCache.has(key)) {
     courseCache.set(key, (async () => {
       const spec = await (await fetch(`/courses/${encodeURIComponent(file)}${v ? `?v=${v}` : ""}`)).json();
+      await loadPhotos(spec);
       return new Course(spec).prepare();
     })());
   }

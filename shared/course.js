@@ -17,8 +17,8 @@ export const BASE_COLORS = [
   [38, 86, 168], [82, 166, 58], [64, 142, 48], [122, 92, 52],
   [170, 166, 158],
 ];
-export const PINE = 0, OAK = 1, DOGWOOD = 2, AZALEA = 3, SPRUCE = 4, MAPLE = 5, BIG_OAK = 6, JMAPLE = 7, NPINE = 8;   // NPINE: a small northern pine (white / red / Scots), open whorled crown on a short trunk    // BIG_OAK: a lone specimen oak, short massive trunk under a huge spreading dome   // azaleas are flowering bushes (Augusta); spruces are the planted evergreens of Midwest courses
-export const PLANT_NAMES = ["Pine", "Oak", "Dogwood", "Azalea", "Spruce", "Maple", "Specimen oak", "Japanese maple", "Northern pine"];
+export const PINE = 0, OAK = 1, DOGWOOD = 2, AZALEA = 3, SPRUCE = 4, MAPLE = 5, BIG_OAK = 6, JMAPLE = 7, NPINE = 8, PHOTO = 9;   // PHOTO: an object from a picture the builder user imported (t[5] is its image id)    // NPINE: a small northern pine (white / red / Scots), open whorled crown on a short trunk    // BIG_OAK: a lone specimen oak, short massive trunk under a huge spreading dome   // azaleas are flowering bushes (Augusta); spruces are the planted evergreens of Midwest courses
+export const PLANT_NAMES = ["Pine", "Oak", "Dogwood", "Azalea", "Spruce", "Maple", "Specimen oak", "Japanese maple", "Northern pine", "Photo object"];
 
 // ------------------------------------------------------------ random
 
@@ -416,7 +416,7 @@ export class Hole {
         }
       }
     }
-    for (const t of spec.extra_trees || []) trees.push([t[0], t[1], t[2], t[3] ?? 3, t[4] ?? PINE]);
+    for (const t of spec.extra_trees || []) trees.push(t[4] === PHOTO ? [t[0], t[1], t[2], t[3] ?? 1, PHOTO, String(t[5] || "")] : [t[0], t[1], t[2], t[3] ?? 3, t[4] ?? PINE]);
     this.trees = trees;
     // pine straw under trees (generated holes only)
     if (trees.length && !spec.height_u16_z) {

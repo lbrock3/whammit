@@ -4,8 +4,9 @@
 // tree sprites with mipmaps.  Like the classic renderer it draws one still
 // picture per shot, so it can afford the extra work.
 
-import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, CART, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, JMAPLE, NPINE, makeRng, greenRelief } from "/shared/course.js";
+import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, CART, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, JMAPLE, NPINE, PHOTO, makeRng, greenRelief } from "/shared/course.js";
 import { Renderer } from "./render.js";
+import { photoSprite } from "./photos.js";
 import { prepareScenery, sceneryGround, inClearing, drawScenery } from "./scenery.js";
 
 // ---- noise
@@ -424,10 +425,11 @@ export class RendererPlus {
     items.sort((a, b) => b[0] - a[0]);
     for (const [depth, side, i] of items) {
       const [x, y, th, rad, kind] = trees[i];
-      const sp = this.sprites[kind][i % 3];
+      const sp = kind === PHOTO ? photoSprite(trees[i][5]) : this.sprites[kind][i % 3];
+      if (!sp) continue;
       // broadleaf crowns keep the picture's own proportions, so tall oaks don't get squeezed into lollipops
-      const widthY = kind === PINE ? rad * 3.0 : kind === SPRUCE ? rad * 2.3 : kind === NPINE ? rad * 2.6 : kind === AZALEA ? rad * 2.3 : Math.max(rad * 2.5, th * sp.w / sp.h * 0.95);
-      const flip = (i * 2654435761 >>> 0) % 2 === 1;   // mirror half the trees so neighbours differ
+      const widthY = kind === PHOTO ? th * sp.w / sp.h : kind === PINE ? rad * 3.0 : kind === SPRUCE ? rad * 2.3 : kind === NPINE ? rad * 2.6 : kind === AZALEA ? rad * 2.3 : Math.max(rad * 2.5, th * sp.w / sp.h * 0.95);
+      const flip = kind !== PHOTO && (i * 2654435761 >>> 0) % 2 === 1;   // (a photo is never mirrored: signs have writing)   // mirror half the trees so neighbours differ
       const hpx = th / depth * cam.f, wpx = widthY / depth * cam.f;
       if (hpx < 2) continue;
       const lv = Math.max(0, Math.min(sp.levels.length - 1, Math.floor(Math.log2(sp.h / hpx))));

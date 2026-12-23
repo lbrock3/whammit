@@ -101,6 +101,7 @@
                 <li><b>Trees</b>: <b>Pick</b> a tree to change its type or size, drag it somewhere else, or delete it. <b>Change type</b> brushes a new type over many trees at once. <b>Plant one</b>, <b>Plant a group</b> and <b>Remove</b> do what they say.</li>
                 <li><b>Buildings</b>: choose a house, shed, pavilion, chairs or an umbrella and click to place it. <b>Select</b> one to move it (drag), turn it, resize it, change its roof, storeys and colours, or delete it.</li>
                 <li><b>Tees</b> (Hole tab): choose a tee set, then <b>Move tee</b> or <b>Lay tee box</b> (a levelled box facing down the hole, sized with the brush slider). <b>New tee set</b>, <b>Rename</b> and <b>Delete set</b> change the course's sets; each set's yardage shows under them.</li>
+                <li><b>From a photo</b> (Buildings tab): pick a picture, say what it is, check the cut-out and press <b>Make it</b>, then click to place it.</li>
                 <li><b>Terrain</b> paints fairway, rough, bunkers, water and so on; <b>Elevation</b> raises and lowers the ground.</li>
                 <li><b>Game cam here</b> (Hole tab) shows the game's view from any spot, to check your work.</li>
                 <li>Ctrl+Z undoes. Nothing changes in the game until you <b>save</b>: your version is saved as its own course, and the original stays as it is.</li>
@@ -191,6 +192,30 @@
                 <button data-tool="bselect" class="btn">Select</button>
                 <button data-tool="pan" class="btn">Move map</button>
               </div>
+              <details class="bld-photo" id="bld-photo">
+                <summary>From a photo&hellip;</summary>
+                <p class="bld-photo-help">Pick a picture of a tree, sign, statue, house, clubhouse, fence, or an aerial view of a bunker or pond. The editor cuts it out and makes something to place.</p>
+                <input type="file" id="bld-pfile" accept="image/*">
+                <label>It's a <select id="bld-ptype">
+                  <option value="tree">Tree or bush</option>
+                  <option value="object">Sign, statue or other object</option>
+                  <option value="house">House or building</option>
+                  <option value="clubhouse">Clubhouse</option>
+                  <option value="shape">Bunker, pond or other shape (aerial view)</option>
+                  <option value="fence">Fence or wall</option>
+                </select></label>
+                <label class="bld-pbg"><input type="checkbox" id="bld-pcut" checked> Remove the background</label>
+                <label class="bld-prange">Background tolerance <input type="range" id="bld-ptol" min="4" max="80" value="28"></label>
+                <canvas id="bld-pview" width="220" height="160"></canvas>
+                <div class="row bld-popts">
+                  <label id="bld-pheightw">Height (ft) <input type="number" id="bld-pheight" min="1" max="120" value="35"></label>
+                  <label id="bld-psizew">Size (yds) <input type="number" id="bld-psize2" min="2" max="120" value="20"></label>
+                  <label id="bld-psurfw">Surface <select id="bld-psurf"><option value="3">Bunker</option><option value="4">Water</option><option value="2">Green</option><option value="1">Fairway</option><option value="5">Tee box</option><option value="7">Pine straw</option><option value="0">Rough</option></select></label>
+                  <label id="bld-pstylew">Style <select id="bld-pstyle"><option value="rail">Rail fence</option><option value="picket">Picket fence</option><option value="chain">Chain link</option><option value="wall">Stone wall</option></select></label>
+                </div>
+                <button id="bld-pmake" class="btn primary" disabled>Make it</button>
+                <p id="bld-pmsg" class="bld-photo-help"></p>
+              </details>
               <div id="bld-bsel" class="bld-sel hidden">
                 <p id="bld-bseltext"></p>
                 <div class="row"><button id="bld-brl" class="btn" title="Turn left (Q)">&#8634; Turn</button><button id="bld-brr" class="btn" title="Turn right (E)">Turn &#8635;</button><button id="bld-bsm" class="btn">Smaller</button><button id="bld-bbg" class="btn">Bigger</button></div>

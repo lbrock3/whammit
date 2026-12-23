@@ -154,6 +154,7 @@ function buildFaces(sc) {
   const faces = [], z0 = sc.z - 0.6;
   for (const b of sc.bridges || []) bridgeFaces(b, faces);
   for (const p of sc.props || []) propFaces(p, faces);
+  for (const f of sc.fences || []) fenceFaces(f, faces);
   for (const b of sc.buildings || []) {
     const poly = b.poly, ccw = area(poly) > 0, bz = z0 + (b.base || 0), top = bz + 0.6 + b.eave, wallTop = top + (b.roof === "flat" ? (b.parapet || 0) : 0);
     if (b.open) {
@@ -263,6 +264,32 @@ function post(x, y, w, z0, z1) {
   const h = w / 2;
   return [[x - h, y - h, z0], [x + h, y - h, z0], [x + h, y + h, z0], [x - h, y + h, z0], [x - h, y - h, z1], [x + h, y - h, z1], [x + h, y + h, z1], [x - h, y + h, z1]];
 }
+// fences: { pts: [[x, y, z]...], style: "rail" | "picket" | "chain" | "wall", color, h }: posts every
+// couple of yards with rails, a picket panel, chain-link wires, or a solid stone wall, along the line
+function beam(ax, ay, bx, by, w, z0a, z1a, z0b = z0a, z1b = z1a) {   // a box along a segment
+  const L = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / L * w / 2, ny = (bx - ax) / L * w / 2;
+  return [[ax - nx, ay - ny, z0a], [ax + nx, ay + ny, z0a], [bx + nx, by + ny, z0b], [bx - nx, by - ny, z0b],
+          [ax - nx, ay - ny, z1a], [ax + nx, ay + ny, z1a], [bx + nx, by + ny, z1b], [bx - nx, by - ny, z1b]];
+}
+function fenceFaces(f, faces) {
+  const pts = f.pts || [], col = f.color || [240, 240, 236], style = f.style || "rail";
+  const H = f.h || (style === "wall" ? 1.1 : style === "chain" ? 1.6 : 1.2);
+  for (let k = 1; k < pts.length; k++) {
+    const [ax, ay, az] = pts[k - 1], [bx, by, bz] = pts[k], L = Math.hypot(bx - ax, by - ay);
+    if (L < 0.1) continue;
+    if (style === "wall") { hexa(beam(ax, ay, bx, by, 0.55, az - 0.3, az + H, bz - 0.3, bz + H), col, faces); continue; }
+    const n = Math.max(1, Math.round(L / (style === "chain" ? 3 : 2.5)));
+    for (let j = 0; j <= n; j++) {
+      if (j === 0 && k > 1) continue;
+      const t = j / n, x = ax + (bx - ax) * t, y = ay + (by - ay) * t, z = az + (bz - az) * t;
+      hexa(post(x, y, style === "chain" ? 0.07 : 0.16, z - 0.2, z + H + 0.05), style === "chain" ? [150, 154, 158] : col, faces);
+    }
+    if (style === "picket") hexa(beam(ax, ay, bx, by, 0.05, az + 0.12, az + H - 0.1, bz + 0.12, bz + H - 0.1), col, faces);
+    else for (const hh of style === "chain" ? [H, H * 0.66, H * 0.33] : [H * 0.82, H * 0.42])
+      hexa(beam(ax, ay, bx, by, style === "chain" ? 0.04 : 0.1, az + hh - 0.06, az + hh, bz + hh - 0.06, bz + hh), style === "chain" ? [160, 164, 168] : col, faces);
+  }
+}
+
 // props: { type: "chairs", at: [x, y], z, face: [dx, dy] (the way they look), n, gap, color }
 // Adirondack chairs: a low seat sloping back, wide flat arms and a tall slanted back
 function propFaces(p, faces) {

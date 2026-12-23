@@ -8,6 +8,7 @@
 import { Course, Hole, RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, CART, TERRAIN_NAMES, BASE_COLORS,
          PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, PLANT_NAMES, colorRegion } from "/shared/course.js";
 import { RendererPlus } from "./render_plus.js";
+import { addPhoto, loadPhotos } from "./photos.js";
 import { Camera, shotCamera } from "./render.js";
 
 const $ = (id) => document.getElementById(id);
@@ -40,6 +41,9 @@ const HELP = {
   tpick: "Click a tree to pick it, then click a tree type above to change it, use Smaller / Bigger, or Delete. Drag a tree to move it.",
   retype: "Choose a tree type above, then click or drag over trees to change them all to that type (their sizes are kept).",
   bplace: "Choose what to build above, then click on the map to place it. Q and E turn it before you click.",
+  pplace: "Click to put the object from your photo there (click again for more). Pick another tool when you're done.",
+  pstamp: "Click to stamp the shape from your photo there in the chosen surface. Q and E turn it; Size sets how big.",
+  pfence: "Click along the line of the fence or wall; double-click (or press Enter) to finish it. Esc cancels.",
   bselect: "Click a building, chairs or umbrella to select it. Drag to move it; the buttons below turn it, resize it, change it or delete it. Delete key removes it.",
   pan: "Drag to move around the hole. The mouse wheel zooms.",
 };
@@ -48,7 +52,7 @@ const BRUSH_TOOLS = new Set(["paint", "raise", "lower", "smooth", "flatten", "gr
 const STRENGTH_TOOLS = new Set(["raise", "lower", "smooth", "flatten", "group"]);
 const TAB_OF = { tee: "hole", pin: "hole", corner: "hole", camera: "hole", paint: "terrain", shape: "terrain",
                  teebox: "hole", raise: "elev", lower: "elev", smooth: "elev", flatten: "elev", plant: "plants", group: "plants", remove: "plants",
-                 tpick: "plants", retype: "plants", bplace: "build", bselect: "build" };
+                 tpick: "plants", retype: "plants", bplace: "build", bselect: "build", pplace: "build", pstamp: "build", pfence: "build" };
 const FIRST_TOOL = { hole: "tee", terrain: "paint", elev: "raise", plants: "tpick", build: "bplace" };
 // [height, radius] for small / medium / large
 const PLANT_SIZES = {
@@ -123,6 +127,7 @@ async function loadForEdit(file) {
   B.info = B.opts.courses().find(c => c.file === file);
   const v = B.info && B.info.v;
   B.spec = await (await fetch(`/courses/${encodeURIComponent(file)}${v ? `?v=${v}` : ""}`)).json();
+  await loadPhotos(B.spec);
   const course = await new Course(B.spec).prepare();
   B.holes = B.spec.holes.map((s, i) => ({ hole: course.hole(i), src: i, touched: false, grid: false }));
   B.undo = []; B.redo = [];
@@ -346,7 +351,7 @@ function routeYards(h) {
   let y = 0; for (let k = 1; k < pts.length; k++) y += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
   return Math.round(y);
 }
-const PLANT_COLOR = { [8]: "rgb(34,72,48)", [7]: "rgb(150,40,30)", [6]: "rgb(58,108,38)", [PINE]: "rgb(26,80,36)", [OAK]: "rgb(62,112,40)", [DOGWOOD]: "rgb(214,170,196)", [AZALEA]: "rgb(222,62,150)", [SPRUCE]: "rgb(40,84,76)", [MAPLE]: "rgb(78,128,46)" };
+const PLANT_COLOR = { [9]: "rgb(214,120,255)", [8]: "rgb(34,72,48)", [7]: "rgb(150,40,30)", [6]: "rgb(58,108,38)", [PINE]: "rgb(26,80,36)", [OAK]: "rgb(62,112,40)", [DOGWOOD]: "rgb(214,170,196)", [AZALEA]: "rgb(222,62,150)", [SPRUCE]: "rgb(40,84,76)", [MAPLE]: "rgb(78,128,46)" };
 
 function draw() {
   const h = H(), cv = $("bld-map"), g = cv.getContext("2d");
@@ -367,6 +372,7 @@ function draw() {
     g.globalAlpha = 1;
   }
   drawStructures(g);
+  drawPhotoPreview(g);
   if (B.tsel) {
     const [cx, cy] = toPx(B.tsel[0], B.tsel[1]);
     g.strokeStyle = "#F2C14E"; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, Math.max(7, B.tsel[3] * s + 4), 0, 7); g.stroke();
@@ -513,10 +519,12 @@ document.addEventListener("keydown", (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && k === "z" && !ev.shiftKey) { ev.preventDefault(); undo(); }
   else if ((ev.ctrlKey || ev.metaKey) && (k === "y" || (k === "z" && ev.shiftKey))) { ev.preventDefault(); redo(); }
   else if (k === "escape" && B.shape.length) { B.shape = []; draw(); }
+  else if (k === "escape" && B.fencePts && B.fencePts.length) { B.fencePts = []; draw(); }
+  else if (k === "enter" && B.tool === "pfence") finishFence();
   else if (k === "escape" && (B.tsel || B.bsel)) { B.tsel = null; B.bsel = null; showSel(); draw(); }
   else if ((k === "delete" || k === "backspace") && B.tsel) { ev.preventDefault(); $("bld-tdel").click(); }
   else if ((k === "delete" || k === "backspace") && B.bsel) { ev.preventDefault(); $("bld-bdel").click(); }
-  else if ((k === "q" || k === "e") && (B.bsel || B.tool === "bplace")) { const d = k === "q" ? 15 : -15; if (B.bsel) turnSel(d); else { B.placeAngle = (B.placeAngle || 0) + d; msg(`New buildings face ${((B.placeAngle % 360) + 360) % 360}\u00B0.`); } }
+  else if ((k === "q" || k === "e") && (B.bsel || B.tool === "bplace" || B.tool === "pstamp")) { const d = k === "q" ? 15 : -15; if (B.bsel) turnSel(d); else { B.placeAngle = (B.placeAngle || 0) + d; msg(`New buildings face ${((B.placeAngle % 360) + 360) % 360}\u00B0.`); } }
   else if (k === "enter" && B.shape.length > 2) fillShape();
 });
 
@@ -701,6 +709,7 @@ cv.addEventListener("contextmenu", (ev) => ev.preventDefault());
 cv.addEventListener("pointerdown", (ev) => {
   if (!B.holes.length) return;
   ev.preventDefault();
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();   // so Enter, Esc, Q / E reach the map
   cv.setPointerCapture(ev.pointerId);
   const [px, py] = canvasPx(ev), [x, y] = toWorld(px, py), h = H();
   if (B.tool === "pan" || ev.button === 1 || ev.button === 2) {
@@ -709,6 +718,9 @@ cv.addEventListener("pointerdown", (ev) => {
     return;
   }
   if (B.tool === "bplace") return placeStructure(x, y);
+  if (B.tool === "pplace") return placePhoto(x, y);
+  if (B.tool === "pstamp") return stampShape(x, y);
+  if (B.tool === "pfence") { fencePoint(x, y); return; }
   if (B.tool === "bselect") {
     B.bsel = hitStructure(x, y); showSel(); draw();
     if (B.bsel) { pushUndo(snapHole(E())); B.stroke = { drag: "b", last: [x, y], moved: false }; }
@@ -769,7 +781,7 @@ cv.addEventListener("pointermove", (ev) => {
       st.last = [x, y];
     }
   }
-  if (BRUSH_TOOLS.has(B.tool) || B.shape.length || st) draw();
+  if (BRUSH_TOOLS.has(B.tool) || B.shape.length || st || B.tool === "pstamp" || B.tool === "pfence") draw();
 });
 function endStroke() {
   const st = B.stroke;
@@ -789,7 +801,7 @@ function endStroke() {
 cv.addEventListener("pointerup", endStroke);
 cv.addEventListener("pointercancel", endStroke);
 cv.addEventListener("pointerleave", () => { if (!B.stroke) { B.hover = null; $("bld-read").textContent = ""; draw(); } });
-cv.addEventListener("dblclick", () => { if (B.tool === "shape" && B.shape.length > 2) fillShape(); });
+cv.addEventListener("dblclick", () => { if (B.tool === "shape" && B.shape.length > 2) fillShape(); if (B.tool === "pfence") finishFence(); });
 
 // ------------------------------------------------------------ holes: add, delete, reorder
 function blankHole(par) {
@@ -908,14 +920,14 @@ async function collectEdits() {
     const h = e.hole;
     if (!e.touched && e.src !== null) { holes.push({ src: e.src }); continue; }
     const out = { src: e.src, par: h.par, name: h.name || "", tee: h.tee, pins: h.pins, route: h.route || [],
-                  trees: h.trees.map(t => [t[0], t[1], t[2], t[3], t[4]]) };
+                  trees: h.trees.map(t => t.slice(0, t[4] === 9 ? 6 : 5)) };
     if (e.src === null) { out.width = h.W; out.length = h.L; }
     if (e.scen) out.scenery = h.spec.scenery || [];
     out.tees = { ...teesOf(h), back: h.tee.slice() };
     if (e.grid || e.src === null) out.grid = await encodeGrid(h);
     holes.push(out);
   }
-  return { holes, tee_sets: B.spec.tee_sets || null };
+  return { holes, tee_sets: B.spec.tee_sets || null, images: B.spec.images || null };
 }
 
 async function save(overwrite) {
@@ -1105,10 +1117,14 @@ function groundZ(x, y) {   // ground height there, or at the nearest point of th
   return h.heightAt(Math.max(0.3, Math.min(h.W - 0.3, x)), Math.max(0.3, Math.min(h.L - 0.3, y)));
 }
 function structCentre(s) {
+  if (s.f) { const p = s.f.pts; return [p.reduce((a, q) => a + q[0], 0) / p.length, p.reduce((a, q) => a + q[1], 0) / p.length]; }
   if (s.b) { const p = s.b.poly; return [p.reduce((a, q) => a + q[0], 0) / p.length, p.reduce((a, q) => a + q[1], 0) / p.length]; }
   return s.p.at.slice();
 }
+const FENCE_NAMES = { rail: "Rail fence", picket: "Picket fence", chain: "Chain-link fence", wall: "Stone wall" };
+function fenceLen(f) { let L = 0; for (let k = 1; k < f.pts.length; k++) L += Math.hypot(f.pts[k][0] - f.pts[k - 1][0], f.pts[k][1] - f.pts[k - 1][1]); return Math.round(L); }
 function structName(s) {
+  if (s.f) return `${FENCE_NAMES[s.f.style] || "Fence"}, ${fenceLen(s.f)} yds`;
   if (s.p) return s.p.type === "chairs" ? `${s.p.n || 4} Adirondack chair${(s.p.n || 4) > 1 ? "s" : ""}` : "Patio umbrella";
   const n = s.b.name || "building", nm = n.charAt(0).toUpperCase() + n.slice(1);
   return s.b.open ? nm : `${nm} (${s.b.storeys || 1} storey${(s.b.storeys || 1) > 1 ? "s" : ""}, ${s.b.roof || "flat"} roof)`;
@@ -1118,12 +1134,21 @@ function allStructures() {
   for (const site of H().spec.scenery || []) {
     for (const b of site.buildings || []) out.push({ site, b });
     for (const p of site.props || []) out.push({ site, p });
+    for (const f of site.fences || []) out.push({ site, f });
   }
   return out;
 }
 function hitStructure(x, y) {
   let best = null, bd = Infinity;
   for (const s of allStructures()) {
+    if (s.f) {
+      for (let k = 1; k < s.f.pts.length; k++) {
+        const [a, b] = [s.f.pts[k - 1], s.f.pts[k]], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2)), d = Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy);
+        if (d < Math.max(1.5, 6 / B.view.s) && d < bd) { bd = d; best = s; }
+      }
+      continue;
+    }
     if (s.b) { if (pointInPoly(x, y, s.b.poly)) { const c = structCentre(s), d = Math.hypot(c[0] - x, c[1] - y); if (d < bd) { bd = d; best = s; } } }
     else { const d = Math.hypot(s.p.at[0] - x, s.p.at[1] - y); if (d < Math.max(2.2, 8 / B.view.s) && d < bd) { bd = d; best = s; } }
   }
@@ -1134,6 +1159,7 @@ function siteBox(site) {   // the clearing round a site: everything in it plus a
   for (const b of site.buildings || []) pts.push(...b.poly);
   for (const p of site.patches || []) if (p.poly) pts.push(...p.poly);
   for (const p of site.props || []) pts.push(p.at);
+  for (const f of site.fences || []) pts.push(...f.pts);
   if (!pts.length) return site.clear;
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), m = 4;
   const r = (v) => Math.round(v * 10) / 10;
@@ -1145,7 +1171,8 @@ function clearTreesUnder(s) {   // trees standing inside a new or moved building
 }
 function settleStructure(s) {   // after a move: the site's clearing, and its ground level when it stands alone
   if (!s) return;
-  const n = (s.site.buildings || []).length + (s.site.props || []).length;
+  if (s.f) s.f.pts = s.f.pts.map(p => [p[0], p[1], Math.round(groundZ(p[0], p[1]) * 100) / 100]);
+  const n = (s.site.buildings || []).length + (s.site.props || []).length + (s.site.fences || []).length;
   const [cx, cy] = structCentre(s), z = Math.round(groundZ(cx, cy) * 100) / 100;
   if (s.p) s.p.z = z;
   if (n === 1 && !(s.site.patches || []).length) s.site.z = z;
@@ -1176,7 +1203,8 @@ function placeStructure(x, y) {
 }
 function moveStructure(s, dx, dy) {
   const r = (v) => Math.round(v * 100) / 100;
-  if (s.b) s.b.poly = s.b.poly.map(p => [r(p[0] + dx), r(p[1] + dy)]);
+  if (s.f) s.f.pts = s.f.pts.map(p => [r(p[0] + dx), r(p[1] + dy), p[2]]);
+  else if (s.b) s.b.poly = s.b.poly.map(p => [r(p[0] + dx), r(p[1] + dy)]);
   else s.p.at = [r(s.p.at[0] + dx), r(s.p.at[1] + dy)];
 }
 function editSel(f) {   // one change to the selected structure, with undo
@@ -1188,14 +1216,16 @@ function editSel(f) {   // one change to the selected structure, with undo
 function turnSel(deg) {
   editSel(s => {
     const a = deg * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a), [cx, cy] = structCentre(s), r = (v) => Math.round(v * 100) / 100;
-    if (s.b) s.b.poly = s.b.poly.map(([x, y]) => [r(cx + (x - cx) * c - (y - cy) * sn), r(cy + (x - cx) * sn + (y - cy) * c)]);
+    if (s.f) s.f.pts = s.f.pts.map(([x, y, z]) => [r(cx + (x - cx) * c - (y - cy) * sn), r(cy + (x - cx) * sn + (y - cy) * c), z]);
+    else if (s.b) s.b.poly = s.b.poly.map(([x, y]) => [r(cx + (x - cx) * c - (y - cy) * sn), r(cy + (x - cx) * sn + (y - cy) * c)]);
     else s.p.face = [r(s.p.face[0] * c - s.p.face[1] * sn), r(s.p.face[0] * sn + s.p.face[1] * c)];
   });
 }
 function scaleSel(f) {
   editSel(s => {
     const [cx, cy] = structCentre(s), r = (v) => Math.round(v * 100) / 100;
-    if (s.b) s.b.poly = s.b.poly.map(([x, y]) => [r(cx + (x - cx) * f), r(cy + (y - cy) * f)]);
+    if (s.f) s.f.pts = s.f.pts.map(([x, y, z]) => [r(cx + (x - cx) * f), r(cy + (y - cy) * f), z]);
+    else if (s.b) s.b.poly = s.b.poly.map(([x, y]) => [r(cx + (x - cx) * f), r(cy + (y - cy) * f)]);
     else if (s.p.type === "umbrella") s.p.r = r(Math.max(0.6, Math.min(4, (s.p.r || 1.4) * f)));
     else s.p.gap = r(Math.max(0.9, Math.min(3, (s.p.gap || 1.3) * f)));
   });
@@ -1208,14 +1238,15 @@ $("bld-bstoreys").onchange = () => editSel(s => { if (!s.b) return; const n = +$
 $("bld-broof").onchange = () => editSel(s => { if (!s.b) return; s.b.roof = $("bld-broof").value; if (s.b.roof !== "flat" && !s.b.ridge) s.b.ridge = 2.6; if (s.b.roof === "gable" && s.b.poly.length !== 4) s.b.roof = "hip"; });
 $("bld-btex").onchange = () => editSel(s => { if (s.b) s.b.texture = $("bld-btex").value; });
 $("bld-bn").onchange = () => editSel(s => { if (s.p) s.p.n = +$("bld-bn").value; });
-swatches("#bld-bwall".slice(1), WALLS, (c) => editSel(s => { if (s.b) { s.b.wall = c.slice(); if (s.b.open) s.b.postColor = c.slice(); } else s.p.color = c.slice(); }));
-swatches("#bld-broofc".slice(1), ROOFS, (c) => editSel(s => { if (s.b) s.b.roofColor = c.slice(); else s.p.color = c.slice(); }));
+swatches("#bld-bwall".slice(1), WALLS, (c) => editSel(s => { if (s.f) s.f.color = c.slice(); else if (s.b) { s.b.wall = c.slice(); if (s.b.open) s.b.postColor = c.slice(); } else s.p.color = c.slice(); }));
+swatches("#bld-broofc".slice(1), ROOFS, (c) => editSel(s => { if (s.b) s.b.roofColor = c.slice(); else if (s.p) s.p.color = c.slice(); }));
 $("bld-bdel").onclick = () => {
   const s = B.bsel; if (!s) return;
   pushUndo(snapHole(E()));
-  if (s.b) s.site.buildings = s.site.buildings.filter(b => b !== s.b); else s.site.props = s.site.props.filter(p => p !== s.p);
+  if (s.f) s.site.fences = s.site.fences.filter(f => f !== s.f);
+  else if (s.b) s.site.buildings = s.site.buildings.filter(b => b !== s.b); else s.site.props = s.site.props.filter(p => p !== s.p);
   const h = H();
-  if (!(s.site.buildings || []).length && !(s.site.props || []).length && !(s.site.patches || []).length) h.spec.scenery = h.spec.scenery.filter(x => x !== s.site);
+  if (!(s.site.buildings || []).length && !(s.site.props || []).length && !(s.site.patches || []).length && !(s.site.fences || []).length) h.spec.scenery = h.spec.scenery.filter(x => x !== s.site);
   else s.site.clear = siteBox(s.site);
   B.bsel = null; touch(); E().scen = true; showSel(); draw();
   msg("Deleted.");
@@ -1228,6 +1259,7 @@ function showSel() {
   if (!s) return;
   $("bld-bseltext").innerHTML = `<b>${esc(structName(s))}</b>`;
   $("bld-bhouse").classList.toggle("hidden", !s.b || !!s.b.open);
+  $("bld-broofc").parentElement.classList.toggle("hidden", !!s.f);
   $("bld-bchairs").classList.toggle("hidden", !(s.p && s.p.type === "chairs"));
   if (s.b) { $("bld-bstoreys").value = String(Math.min(3, s.b.storeys || 1)); $("bld-broof").value = ["hip", "gable", "flat"].includes(s.b.roof) ? s.b.roof : "flat"; $("bld-btex").value = s.b.texture === "siding" ? "siding" : "brick"; }
   if (s.p && s.p.type === "chairs") $("bld-bn").value = String(Math.min(6, s.p.n || 4));
@@ -1236,8 +1268,11 @@ function drawStructures(g) {
   const list = allStructures();
   if (!list.length) return;
   for (const s of list) {
-    const sel = B.bsel && (B.bsel.b ? B.bsel.b === s.b : B.bsel.p === s.p);
-    if (s.b) {
+    const sel = B.bsel && (B.bsel.f ? B.bsel.f === s.f : B.bsel.b ? B.bsel.b === s.b : B.bsel.p === s.p);
+    if (s.f) {
+      g.beginPath(); s.f.pts.forEach((p, i) => { const [px, py] = toPx(p[0], p[1]); i ? g.lineTo(px, py) : g.moveTo(px, py); });
+      g.strokeStyle = sel ? "#F2C14E" : rgb(s.f.color || [240, 240, 236]); g.lineWidth = sel ? 4 : 2.5; g.setLineDash(s.f.style === "wall" ? [] : [5, 3]); g.stroke(); g.setLineDash([]);
+    } else if (s.b) {
       g.beginPath(); s.b.poly.forEach((p, i) => { const [px, py] = toPx(...p); i ? g.lineTo(px, py) : g.moveTo(px, py); }); g.closePath();
       g.fillStyle = s.b.open ? "rgba(238,238,232,.35)" : rgb(s.b.roofColor || [120, 120, 120]); g.globalAlpha = B.mode === "elev" ? 0.6 : 0.95; g.fill(); g.globalAlpha = 1;
       g.strokeStyle = sel ? "#F2C14E" : rgb(s.b.wall || [230, 230, 230]); g.lineWidth = sel ? 3 : 1.5; g.stroke();
@@ -1246,6 +1281,237 @@ function drawStructures(g) {
       g.fillStyle = rgb(s.p.color || [244, 244, 240]); g.beginPath(); g.arc(px, py, r, 0, 7); g.fill();
       g.strokeStyle = sel ? "#F2C14E" : "rgba(0,0,0,.6)"; g.lineWidth = sel ? 3 : 1; g.stroke();
     }
+  }
+}
+
+// ------------------------------------------------------------ from a photo
+// A picture is shrunk, cut out of its background (a flood fill in from the edges, through
+// colours close to the border's), and turned into what it shows: a standing picture to plant
+// (trees, bushes, signs, statues), a 3D building in its colours, a surface shape to stamp, or a fence.
+const PDEF = { tree: { ft: 35 }, object: { ft: 8 }, house: { yds: 14 }, clubhouse: { yds: 40 }, shape: { yds: 20 }, fence: {} };
+B.photo = null;
+$("bld-pfile").onchange = async () => {
+  const f = $("bld-pfile").files[0];
+  if (!f) return;
+  try {
+    const img = new Image(); img.src = URL.createObjectURL(f); await img.decode();
+    const k = Math.min(1, 260 / Math.max(img.naturalWidth, img.naturalHeight));
+    const cv = document.createElement("canvas"); cv.width = Math.max(8, Math.round(img.naturalWidth * k)); cv.height = Math.max(8, Math.round(img.naturalHeight * k));
+    const g = cv.getContext("2d"); g.drawImage(img, 0, 0, cv.width, cv.height);
+    URL.revokeObjectURL(img.src);
+    B.photo = { src: g.getImageData(0, 0, cv.width, cv.height) };
+    processPhoto();
+  } catch (e) { $("bld-pmsg").textContent = "Couldn't read that picture: " + e.message; }
+};
+for (const id of ["bld-pcut", "bld-ptol"]) $(id).oninput = () => { if (B.photo) processPhoto(); };
+$("bld-ptype").onchange = () => { const d = PDEF[$("bld-ptype").value]; if (d.ft) $("bld-pheight").value = d.ft; if (d.yds) $("bld-psize2").value = d.yds; showPhotoOpts(); if (B.photo) processPhoto(); };
+function showPhotoOpts() {
+  const t = $("bld-ptype").value;
+  $("bld-pheightw").classList.toggle("hidden", t !== "tree" && t !== "object");
+  $("bld-psizew").classList.toggle("hidden", !["house", "clubhouse", "shape"].includes(t));
+  $("bld-psurfw").classList.toggle("hidden", t !== "shape");
+  $("bld-pstylew").classList.toggle("hidden", t !== "fence");
+}
+showPhotoOpts();
+function cutOut(src, tol, cut) {
+  const { width: w, height: h, data } = src, n = w * h, bg = new Uint8Array(n);
+  if (cut) {
+    const dist = (i, j) => Math.abs(data[i * 4] - data[j * 4]) + Math.abs(data[i * 4 + 1] - data[j * 4 + 1]) + Math.abs(data[i * 4 + 2] - data[j * 4 + 2]);
+    // the background starts at the edge pixels that look like the edge's usual colour, so a
+    // trunk, a post or a wall standing on the bottom edge isn't taken for background
+    const border = [];
+    for (let x = 0; x < w; x++) border.push(x, (h - 1) * w + x);
+    for (let y = 1; y < h - 1; y++) border.push(y * w, y * w + w - 1);
+    const med = [0, 1, 2].map(c => { const a = border.map(i => data[i * 4 + c]).sort((p, q) => p - q); return a[a.length >> 1]; });
+    const seed = new Int32Array(n).fill(-1), q = [];
+    for (const i of border) {
+      if (bg[i]) continue;
+      const dm = Math.abs(data[i * 4] - med[0]) + Math.abs(data[i * 4 + 1] - med[1]) + Math.abs(data[i * 4 + 2] - med[2]);
+      if (dm < tol * 3.2) { bg[i] = 1; seed[i] = i; q.push(i); }
+    }
+    for (let k = 0; k < q.length; k++) {
+      const i = q[k], x = i % w, y = (i - x) / w;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1]) {
+        if (j < 0 || bg[j]) continue;
+        if (dist(i, j) < tol && dist(seed[i], j) < tol * 3.2) { bg[j] = 1; seed[j] = seed[i]; q.push(j); }
+      }
+    }
+  }
+  // keep the biggest piece of what's left, holes in it filled
+  const lab = new Int32Array(n).fill(0); let best = 0, bestN = 0, id = 0;
+  for (let s = 0; s < n; s++) {
+    if (bg[s] || lab[s]) continue;
+    id++; const st = [s]; lab[s] = id; let cnt = 0;
+    while (st.length) { const i = st.pop(), x = i % w; cnt++;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < n && !bg[j] && !lab[j]) { lab[j] = id; st.push(j); } }
+    if (cnt > bestN) { bestN = cnt; best = id; }
+  }
+  const mask = new Uint8Array(n);
+  for (let i = 0; i < n; i++) mask[i] = lab[i] === best ? 1 : 0;
+  // fill holes: background not reachable from the border
+  const out = new Uint8Array(n), st = [];
+  for (let x = 0; x < w; x++) for (const y of [0, h - 1]) { const i = y * w + x; if (!mask[i] && !out[i]) { out[i] = 1; st.push(i); } }
+  for (let y = 0; y < h; y++) for (const x of [0, w - 1]) { const i = y * w + x; if (!mask[i] && !out[i]) { out[i] = 1; st.push(i); } }
+  while (st.length) { const i = st.pop(), x = i % w; for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < n && !mask[j] && !out[j]) { out[j] = 1; st.push(j); } }
+  for (let i = 0; i < n; i++) if (!out[i]) mask[i] = 1;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let i = 0; i < n; i++) if (mask[i]) { const x = i % w, y = (i - x) / w; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  if (x1 < 0) return null;
+  const cw = x1 - x0 + 1, ch = y1 - y0 + 1, cutImg = new ImageData(cw, ch), m = new Uint8Array(cw * ch);
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+    const si = (y + y0) * w + x + x0, di = y * cw + x;
+    m[di] = mask[si];
+    for (let c = 0; c < 3; c++) cutImg.data[di * 4 + c] = data[si * 4 + c];
+    cutImg.data[di * 4 + 3] = mask[si] ? 255 : 0;
+  }
+  // the cut edge: its outermost pixel is mostly background colour, so drop it (when cutting) and soften the next
+  if (cut) {
+    const edge = (mm, i, x, y) => (x > 0 && !mm[i - 1]) || (x < cw - 1 && !mm[i + 1]) || (y > 0 && !mm[i - cw]) || (y < ch - 1 && !mm[i + cw]);
+    const m0 = m.slice();
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const i = y * cw + x; if (m0[i] && edge(m0, i, x, y) && y < ch - 1) { m[i] = 0; cutImg.data[i * 4 + 3] = 0; } }
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const i = y * cw + x; if (m[i] && edge(m, i, x, y)) cutImg.data[i * 4 + 3] = 190; }
+  }
+  return { img: cutImg, mask: m, w: cw, h: ch, frac: bestN / n };
+}
+function medianColour(r, rows0, rows1, skipDark) {
+  const { img, mask, w } = r, cs = [[], [], []];
+  for (let y = rows0; y < rows1; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x; if (!mask[i]) continue;
+    const R = img.data[i * 4], G = img.data[i * 4 + 1], Bl = img.data[i * 4 + 2];
+    if (skipDark && R + G + Bl < 150) continue;
+    cs[0].push(R); cs[1].push(G); cs[2].push(Bl);
+  }
+  if (!cs[0].length) return null;
+  return cs.map(a => { a.sort((p, q) => p - q); return a[a.length >> 1]; });
+}
+function processPhoto() {
+  const r = cutOut(B.photo.src, +$("bld-ptol").value, $("bld-pcut").checked);
+  B.photo.cut = r;
+  const pv = $("bld-pview"), g = pv.getContext("2d");
+  g.clearRect(0, 0, pv.width, pv.height);
+  if (!r) { $("bld-pmake").disabled = true; $("bld-pmsg").textContent = "Nothing was left after removing the background. Lower the tolerance."; return; }
+  const tmp = document.createElement("canvas"); tmp.width = r.w; tmp.height = r.h; tmp.getContext("2d").putImageData(r.img, 0, 0);
+  const k = Math.min(pv.width / r.w, pv.height / r.h);
+  g.drawImage(tmp, (pv.width - r.w * k) / 2, (pv.height - r.h * k) / 2, r.w * k, r.h * k);
+  $("bld-pmake").disabled = false;
+  $("bld-pmsg").textContent = $("bld-pcut").checked
+    ? (r.frac > 0.92 ? "The background wasn't removed: raise the tolerance, or use a photo against plain sky or a wall." : "Check the cut-out: raise the tolerance if background is left, lower it if the object is eaten away.")
+    : "Using the whole picture.";
+}
+$("bld-pmake").onclick = async () => {
+  const r = B.photo && B.photo.cut, t = $("bld-ptype").value;
+  if (!r) return;
+  if (t === "tree" || t === "object") {
+    // the cut-out itself, at most 160 px tall, stored with the course
+    const k = Math.min(1, 160 / r.h, 160 / r.w), cv = document.createElement("canvas");
+    cv.width = Math.max(2, Math.round(r.w * k)); cv.height = Math.max(2, Math.round(r.h * k));
+    const tmp = document.createElement("canvas"); tmp.width = r.w; tmp.height = r.h; tmp.getContext("2d").putImageData(r.img, 0, 0);
+    cv.getContext("2d").drawImage(tmp, 0, 0, cv.width, cv.height);
+    const url = cv.toDataURL("image/png"), id = "p" + Math.random().toString(36).slice(2, 10);
+    (B.spec.images ||= {})[id] = url;
+    await addPhoto(id, url);
+    const th = Math.max(0.3, Math.min(40, +$("bld-pheight").value / FT || 2));
+    B.photoMake = { id, th, rad: Math.max(0.3, th * cv.width / cv.height * 0.35) };
+    setTool("pplace");
+    msg(`Ready: click on the map to place it (${Math.round(th * FT)} ft tall). It plays like a tree: a ball that hits it drops.`);
+  } else if (t === "house" || t === "clubhouse") {
+    // roof: the rows at the top before the outline reaches its full width; walls below
+    const widths = []; for (let y = 0; y < r.h; y++) { let n = 0; for (let x = 0; x < r.w; x++) n += r.mask[y * r.w + x]; widths.push(n); }
+    const full = Math.max(...widths); let roofRows = 0; while (roofRows < r.h && widths[roofRows] < full * 0.86) roofRows++;
+    const flat = roofRows < r.h * 0.12, roofC = medianColour(r, 0, Math.max(1, roofRows || Math.round(r.h * 0.15)), false) || ROOFS[0];
+    const wallC = medianColour(r, Math.round(r.h * 0.5), r.h, true) || WALLS[0];
+    const W = Math.max(4, +$("bld-psize2").value || PDEF[t].yds), D = Math.round(W * (t === "clubhouse" ? 0.6 : 0.75) * 10) / 10;
+    const wallPx = r.h - roofRows, storeys = Math.max(1, Math.min(3, Math.round(wallPx / r.w * W / 3.2)));
+    PRESETS.photo = { label: "From photo", w: W, d: D, b: { name: t === "clubhouse" ? "clubhouse" : "building", eave: Math.round((0.3 + 3.1 * storeys) * 100) / 100,
+      roof: flat ? "flat" : "hip", ridge: flat ? 0 : Math.round(W * 0.18 * 10) / 10, storeys, texture: t === "clubhouse" ? "siding" : "siding", wall: wallC, roofColor: roofC } };
+    B.preset = "photo"; showPreset(); setTool("bplace");
+    msg(`Ready: a ${storeys}-storey ${t} with a ${flat ? "flat" : "pitched"} roof in the photo's colours. Click to place it (Q / E turn it first); Select changes it after.`);
+  } else if (t === "shape") {
+    B.stamp = { mask: r.mask, w: r.w, h: r.h, surf: +$("bld-psurf").value, size: Math.max(2, +$("bld-psize2").value || 20) };
+    setTool("pstamp");
+    msg(`Ready: click to stamp the shape (${B.stamp.size} yds across) in ${TERRAIN_NAMES[B.stamp.surf].toLowerCase()}. Q / E turn it.`);
+  } else if (t === "fence") {
+    B.fenceMake = { style: $("bld-pstyle").value, color: medianColour(r, 0, r.h, false) || [240, 240, 236] };
+    B.fencePts = [];
+    setTool("pfence");
+    msg(`Ready: click along the line of the ${FENCE_NAMES[B.fenceMake.style].toLowerCase()}, then double-click or press Enter to finish.`);
+  }
+};
+$("bld-psurf").onchange = () => { if (B.stamp) B.stamp.surf = +$("bld-psurf").value; };
+$("bld-psize2").onchange = () => { if (B.stamp) B.stamp.size = Math.max(2, +$("bld-psize2").value || 20); };
+$("bld-pstyle").onchange = () => { if (B.fenceMake) B.fenceMake.style = $("bld-pstyle").value; };
+function placePhoto(x, y) {
+  const h = H(), t = h.terrainAt(x, y), m = B.photoMake;
+  if (!m) return msg("Make something from a photo first.");
+  if (t === null) return msg("Photo objects go inside the hole's area.");
+  if (t === GREEN || t === WATER || t === SAND || t === FRINGE || t === TEE) return msg(`It can't stand on the ${TERRAIN_NAMES[t].toLowerCase()}.`);
+  pushUndo(snapHole(E()));
+  h.trees.push([Math.round(x * 10) / 10, Math.round(y * 10) / 10, Math.round(m.th * 10) / 10, Math.round(m.rad * 10) / 10, 9, m.id]);
+  h.indexTrees(); touch(); draw();
+}
+function stampCell(x, y, cx, cy) {   // the photo shape's mask at a point, or false
+  const st = B.stamp, a = -(B.placeAngle || 0) * Math.PI / 180, k = st.size / Math.max(st.w, st.h);
+  const dx = x - cx, dy = y - cy, u = dx * Math.cos(a) - dy * Math.sin(a), v = dx * Math.sin(a) + dy * Math.cos(a);
+  const px = Math.floor(u / k + st.w / 2), py = Math.floor(st.h / 2 - v / k);
+  return px >= 0 && py >= 0 && px < st.w && py < st.h && st.mask[py * st.w + px] === 1;
+}
+function stampShape(cx, cy) {
+  const h = H(), st = B.stamp;
+  if (!st) return msg("Make a shape from a photo first.");
+  pushUndo(snapHole(E()));
+  const R = st.size * 0.75, inside = [];
+  const box = forCells(cx, cy, R, (i) => {
+    const r = Math.floor(i / h.cols), c = i - r * h.cols;
+    if (stampCell((c + 0.5) / RES, (r + 0.5) / RES, cx, cy)) inside.push(i);
+  });
+  if (!inside.length) { B.undo.pop(); return; }
+  let lo = Infinity; for (const i of inside) lo = Math.min(lo, h.height[i]);
+  for (const i of inside) {
+    h.terrain[i] = st.surf;
+    if (st.surf === SAND) h.height[i] -= 0.3;            // a bunker sits a little below the grass
+    else if (st.surf === WATER) h.height[i] = lo - 0.25;  // water is level, below its banks
+  }
+  if (PLAYING.has(st.surf)) clearTreesIn(q => { const r = Math.floor(q[1] * RES), c = Math.floor(q[0] * RES); return r >= 0 && c >= 0 && r < h.rows && c < h.cols && inside.includes(r * h.cols + c); });
+  touch(true); refresh(...box); draw();
+  msg(`Stamped ${TERRAIN_NAMES[st.surf].toLowerCase()}. Ctrl+Z undoes it.`);
+}
+function fencePoint(x, y) {
+  if (!B.fenceMake) return msg("Make a fence from a photo first.");
+  B.fencePts ||= [];
+  const last = B.fencePts.at(-1);
+  if (last && Math.hypot(last[0] - x, last[1] - y) < 0.5) return finishFence();
+  B.fencePts.push([Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
+  draw();
+}
+function finishFence() {
+  const pts = B.fencePts || [];
+  B.fencePts = [];
+  if (pts.length < 2) { draw(); return msg("A fence needs at least two points."); }
+  pushUndo(snapHole(E()));
+  const h = H(), f = { style: B.fenceMake.style, color: B.fenceMake.color.slice(), pts: pts.map(p => [p[0], p[1], Math.round(groundZ(p[0], p[1]) * 100) / 100]) };
+  const site = { name: "fence", z: f.pts[0][2], clear: [0, 0, 0, 0], patches: [], buildings: [], fences: [f] };
+  site.clear = siteBox(site);
+  (h.spec.scenery ||= []).push(site);
+  touch(); E().scen = true;
+  B.bsel = { site, f }; setTool("bselect"); B.bsel = { site, f }; showSel(); draw();
+  msg(`Built a ${structName(B.bsel).toLowerCase()}. Select lets you move, turn or recolour it.`);
+}
+function drawPhotoPreview(g) {
+  if (B.tool === "pstamp" && B.stamp && B.hover) {   // the shape under the pointer
+    const st = B.stamp, [cx, cy] = B.hover, k = st.size / Math.max(st.w, st.h), step = Math.max(1, Math.round(1 / (k * B.view.s) * 3));
+    const [r, gg, bb] = BASE_COLORS[st.surf]; g.fillStyle = `rgba(${r},${gg},${bb},.6)`;
+    const a = (B.placeAngle || 0) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+    for (let py = 0; py < st.h; py += step) for (let px = 0; px < st.w; px += step) {
+      if (!st.mask[py * st.w + px]) continue;
+      const u = (px - st.w / 2) * k, v = (st.h / 2 - py) * k, [sx, sy] = toPx(cx + u * ca - v * sa, cy + u * sa + v * ca);
+      g.fillRect(sx, sy, Math.max(1, step * k * B.view.s), Math.max(1, step * k * B.view.s));
+    }
+  }
+  if (B.tool === "pfence" && B.fencePts && B.fencePts.length) {
+    g.strokeStyle = "#F2C14E"; g.lineWidth = 2.5; g.setLineDash([5, 3]); g.beginPath();
+    B.fencePts.forEach((p, i) => { const [sx, sy] = toPx(...p); i ? g.lineTo(sx, sy) : g.moveTo(sx, sy); });
+    if (B.hover) g.lineTo(...toPx(...B.hover));
+    g.stroke(); g.setLineDash([]);
   }
 }
 

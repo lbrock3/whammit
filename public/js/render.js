@@ -2,8 +2,9 @@
 // buffer, pixel-art tree sprites with a depth test, flag and cup, and a
 // pre-drawn sky.  The scene is rendered once per shot, like the original.
 
+import { photoPic } from "./photos.js";
 import { prepareScenery, sceneryGround, drawScenery } from "./scenery.js";
-import { RES, GREEN, FRINGE, WATER, SAND, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, JMAPLE, NPINE, makeRng, valueNoise } from "/shared/course.js";
+import { RES, GREEN, FRINGE, WATER, SAND, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, JMAPLE, NPINE, PHOTO, makeRng, valueNoise } from "/shared/course.js";
 
 const HAZE = [168, 188, 204];
 const WOODS = [30, 66, 30];
@@ -244,10 +245,11 @@ export class Renderer {
     for (const [depth, side, i] of items) {
       const [x, y, th, rad, kind] = hole.trees[i];
       const g = hole.heightAt(x, y);
-      const sp = this.sprites[kind][i % 3];
+      const sp = kind === PHOTO ? photoPic(hole.trees[i][5]) : this.sprites[kind][i % 3];
+      if (!sp) continue;
       const hpx = th / depth * cam.f;
       if (hpx < 2 || hpx > 4 * H) continue;
-      const wpx = Math.max(1, Math.round(kind === PINE || kind === SPRUCE ? rad * 2.4 / depth * cam.f : hpx * sp.w / sp.h * (rad * 2.6 / th) * (sp.h / sp.w)));
+      const wpx = Math.max(1, Math.round(kind === PHOTO ? hpx * sp.w / sp.h : kind === PINE || kind === SPRUCE ? rad * 2.4 / depth * cam.f : hpx * sp.w / sp.h * (rad * 2.6 / th) * (sp.h / sp.w)));
       const hpi = Math.max(1, Math.round(hpx));
       const sx = W / 2 + side / depth * cam.f;
       const baseY = cam.horizon - (g - cam.z) / depth * cam.f;
@@ -262,7 +264,7 @@ export class Renderer {
           if (zbuf[p] <= depth) continue;
           const sx2 = Math.min(sp.w - 1, ((xx - x0) * sp.w / wpx) | 0);
           const si = (sy * sp.w + sx2) * 4;
-          if (sp.data[si + 3] === 0) continue;
+          if (sp.data[si + 3] < 128) continue;
           const q = p * 4;
           rgba[q] = sp.data[si] * (1 - fg) + HAZE[0] * fg;
           rgba[q + 1] = sp.data[si + 1] * (1 - fg) + HAZE[1] * fg;
