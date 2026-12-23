@@ -87,7 +87,7 @@ export function cleanSettings(s = {}) {
            scoring: SCORING[s.scoring] ? s.scoring : DEFAULT_SETTINGS.scoring,
            tapins: TAP_INS[s.tapins] ? String(s.tapins) : DEFAULT_SETTINGS.tapins,
            holes: HOLE_SETS[s.holes] ? s.holes : DEFAULT_SETTINGS.holes,
-           tees: s.tees === "regular" ? "regular" : "back",
+           tees: typeof s.tees === "string" && /^[a-z]{2,12}$/.test(s.tees) ? s.tees : "back",
            leon: s.leon === "off" ? "off" : "on",
            picked: [...new Set((Array.isArray(s.picked) ? s.picked : []).map(Number).filter(h => Number.isInteger(h) && h >= 1 && h <= 36))].sort((a, b) => a - b) };
 }
@@ -96,7 +96,7 @@ export const describeSettings = (s, withMulligans = true) =>
   (withMulligans ? ` \u00B7 Mulligans: ${s.mulligans === "off" ? "none" : MULLIGAN_RULES[s.mulligans].label.toLowerCase()}` : "") +
   (s.scoring === "skins" ? " \u00B7 Skins game" : s.scoring === "match" ? " \u00B7 Match play" : "") +
   (TAP_INS[s.tapins] && s.tapins !== "off" ? ` \u00B7 Tap-ins inside ${s.tapins} ft` : "") +
-  (s.tees === "regular" ? " \u00B7 Regular tees" : "") +
+  (s.tees && s.tees !== "back" ? ` \u00B7 ${s.tees === "regular" ? "Regular" : s.tees.charAt(0).toUpperCase() + s.tees.slice(1)} tees` : "") +
   (s.leon === "off" ? " \u00B7 No Leon Mode" : "") +
   (s.holes === "front" ? " \u00B7 Front 9" : s.holes === "back" ? " \u00B7 Back 9" :
    s.holes === "pick" && s.picked && s.picked.length ? ` \u00B7 Holes ${s.picked.join(", ")}` : "");

@@ -49,7 +49,10 @@ function listCourses() {
         // version tag so browsers fetch a rebuilt course instead of a cached copy
         const v = crypto.createHash("sha1").update(text).digest("hex").slice(0, 10);
         const info = { file: f, name: spec.name, holes: spec.holes.length, pars: spec.holes.map(h => h.par), v,
-                       hidden: !!spec.hidden, custom: dir === USER_COURSE_DIR, base: spec.base || null };
+                       hidden: !!spec.hidden, custom: dir === USER_COURSE_DIR, base: spec.base || null,
+                       // the tee sets in the lobby: [id, name, total yards], longest first
+                       tees: Object.entries(spec.tee_sets || { back: "Back" }).map(([id, name]) =>
+                         [id, String(name), spec.holes.reduce((a, h) => a + ((h.yardages && h.yardages[id]) || (id === "back" || id === Object.keys(spec.tee_sets || {})[0] ? h.yardage || 0 : 0)), 0)]) };
         courseInfoCache.set(full, { mtime, info });
         out.push(info);
       } catch (e) { console.log(`Could not read course ${f}: ${e.message}`); }
@@ -205,8 +208,8 @@ function applyEdits(spec, edits) {
     if (e.tee) {
       const t = pt(e.tee, W, L);
       if (t) {
-        // regular tees that shared the back tee move with it
-        if (h.tees && h.tees.regular && h.tees.regular[0] === h.tee[0] && h.tees.regular[1] === h.tee[1]) h.tees.regular = t.slice();
+        // tee sets that shared the back tee move with it
+        if (h.tees) for (const [id, q] of Object.entries(h.tees)) if (Array.isArray(q) && q[0] === h.tee[0] && q[1] === h.tee[1]) h.tees[id] = t.slice();
         h.tee = t;
       }
     }
@@ -242,11 +245,15 @@ function applyEdits(spec, edits) {
     let y = 0; for (let k = 1; k < pts.length; k++) y += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
     h.yardage = Math.round(y);
     if (h.tees) {
-      // keep the tee sets in step: back is the hole's tee; the regular tees are measured the same way
+      // keep the tee sets in step: back is the hole's tee; each other set is measured the same way
       h.tees.back = h.tee.slice();
-      const r = h.tees.regular || h.tee, rp = [r, ...(h.route || []).filter(q => Math.hypot(q[0] - r[0], q[1] - r[1]) >= 60), h.green.center];
-      let yr = 0; for (let k = 1; k < rp.length; k++) yr += Math.hypot(rp[k][0] - rp[k - 1][0], rp[k][1] - rp[k - 1][1]);
-      h.yardages = { back: h.yardage, regular: Math.min(h.yardage, Math.round(yr)) };
+      h.yardages = { ...(h.yardages || {}), back: h.yardage };
+      for (const [id, r] of Object.entries(h.tees)) {
+        if (id === "back" || !Array.isArray(r)) continue;
+        const rp = [r, ...(h.route || []).filter(q => Math.hypot(q[0] - r[0], q[1] - r[1]) >= 60), h.green.center];
+        let yr = 0; for (let k = 1; k < rp.length; k++) yr += Math.hypot(rp[k][0] - rp[k - 1][0], rp[k][1] - rp[k - 1][1]);
+        h.yardages[id] = r[0] === h.tee[0] && r[1] === h.tee[1] ? h.yardage : Math.min(h.yardage, Math.round(yr));
+      }
     }
     holes.push(h);
   }

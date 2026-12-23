@@ -9,7 +9,7 @@
 // removals stick.
 // usage: node tools/clear_play_lines.mjs courses/bowden.json [--dry]
 import fs from "node:fs";
-import { Course, useTees, FAIRWAY, GREEN, FRINGE, TEE, SAND, WATER, AZALEA, PINE } from "../shared/course.js";
+import { Course, useTees, FAIRWAY, GREEN, FRINGE, TEE, SAND, WATER, AZALEA, PINE, PLANT_NAMES } from "../shared/course.js";
 import { simulateShot, suggestClub, DRIVER, CLUBS } from "../shared/physics.js";
 import { planDrive } from "../shared/drive_plan.js";
 
@@ -98,7 +98,7 @@ for (let i = 0; i < course.length; i++) {
   useTees(h, "back");
   if (!why.size) continue;
   console.log(`hole ${i + 1} (par ${h.par}): removing ${why.size}`);
-  for (const [k, w] of why) { const t = h.trees[k]; console.log(`   (${(+t[0]).toFixed(1)}, ${(+t[1]).toFixed(1)}) ${["pine", "oak", "dogwood", "azalea"][t[4]]}: ${w}`); }
+  for (const [k, w] of why) { const t = h.trees[k]; console.log(`   (${(+t[0]).toFixed(1)}, ${(+t[1]).toFixed(1)}) ${(PLANT_NAMES[t[4]] || "tree").toLowerCase()}: ${w}`); }
   removedAll += why.size;
   const keep = h.trees.filter((_, k) => !why.has(k)).map(t => [Math.round(t[0] * 10) / 10, Math.round(t[1] * 10) / 10, Math.round(t[2] * 10) / 10, Math.round(t[3] * 10) / 10, t[4]]);
   s.extra_trees = keep;

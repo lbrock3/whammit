@@ -308,6 +308,18 @@ $("lobby-holes").onchange = () => {
 };
 $("lobby-pick").addEventListener("change", sendSettings);
 // the hole boxes for "Pick holes...", one per hole of the lobby's course
+// the course's tee sets in the lobby's Tees menu (longest first), with each set's length
+function fillTees(courseFile, cur) {
+  const c = (S.courses || []).find(x => x.file === courseFile), sel = $("lobby-tees");
+  const list = c && c.tees && c.tees.length ? c.tees : [["back", "Back", 0], ["regular", "Regular men's", 0]];
+  const key = list.map(t => t.join(":")).join("|");
+  if (sel.dataset.key !== key) {
+    sel.dataset.key = key;
+    sel.innerHTML = list.map(([id, name, yds]) => `<option value="${id}">${escapeHtml(name)}${/tees?$/i.test(name) ? "" : " tees"}${yds ? ` \u00B7 ${yds.toLocaleString()} yds` : ""}</option>`).join("");
+  }
+  sel.value = list.some(t => t[0] === cur) ? cur : list[0][0];
+}
+
 function drawPick(conds, courseFile) {
   const n = ((S.courses || []).find(c => c.file === courseFile) || {}).holes || 18;
   const box = $("lobby-pick");
@@ -448,7 +460,7 @@ function showLobby(info) {
   const canSet = S.isHost && !tour;
   $("lobby-settings-wrap").classList.toggle("hidden", !canSet);
   $("lobby-course-wrap").classList.toggle("hidden", !canSet);
-  if (canSet) { $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-firm").value = conds.firmness; $("lobby-mull").value = conds.mulligans; $("lobby-scoring").value = conds.scoring; $("lobby-tapins").value = conds.tapins; $("lobby-holes").value = conds.holes; $("lobby-tees").value = conds.tees; $("lobby-leon").value = conds.leon; }
+  if (canSet) { $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-firm").value = conds.firmness; $("lobby-mull").value = conds.mulligans; $("lobby-scoring").value = conds.scoring; $("lobby-tapins").value = conds.tapins; $("lobby-holes").value = conds.holes; fillTees(info.courseFile, conds.tees); $("lobby-leon").value = conds.leon; }
   if (canSet) drawPick(conds, info.courseFile); else $("lobby-pick").classList.add("hidden");
   const ps = info.players, nP = ps.length;
   const matchNote = conds.scoring !== "match" || tour ? "" :
