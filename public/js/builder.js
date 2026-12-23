@@ -41,6 +41,7 @@ const HELP = {
   tpick: "Click a tree to pick it, then click a tree type above to change it, use Smaller / Bigger, or Delete. Drag a tree to move it.",
   retype: "Choose a tree type above, then click or drag over trees to change them all to that type (their sizes are kept).",
   bplace: "Choose what to build above, then click on the map to place it. Q and E turn it before you click.",
+  pbuild: "Click to place the building from your photo (Q / E turn it first). To move or change it afterwards, use Select on the Buildings tab.",
   pplace: "Click to put the object from your photo there (click again for more). Pick another tool when you're done.",
   pstamp: "Click to stamp the shape from your photo there in the chosen surface. Q and E turn it; Size sets how big.",
   pfence: "Click along the line of the fence or wall; double-click (or press Enter) to finish it. Esc cancels.",
@@ -52,8 +53,8 @@ const BRUSH_TOOLS = new Set(["paint", "raise", "lower", "smooth", "flatten", "gr
 const STRENGTH_TOOLS = new Set(["raise", "lower", "smooth", "flatten", "group"]);
 const TAB_OF = { tee: "hole", pin: "hole", corner: "hole", camera: "hole", paint: "terrain", shape: "terrain",
                  teebox: "hole", raise: "elev", lower: "elev", smooth: "elev", flatten: "elev", plant: "plants", group: "plants", remove: "plants",
-                 tpick: "plants", retype: "plants", bplace: "build", bselect: "build", pplace: "build", pstamp: "build", pfence: "build" };
-const FIRST_TOOL = { hole: "tee", terrain: "paint", elev: "raise", plants: "tpick", build: "bplace" };
+                 tpick: "plants", retype: "plants", bplace: "build", bselect: "build", pplace: "photo", pstamp: "photo", pfence: "photo", pbuild: "photo" };
+const FIRST_TOOL = { hole: "tee", terrain: "paint", elev: "raise", plants: "tpick", build: "bplace", photo: "pplace" };
 // [height, radius] for small / medium / large
 const PLANT_SIZES = {
   [PINE]: [[14, 2.4], [20, 3], [27, 3.6]], [OAK]: [[9, 3.6], [13, 5], [17, 6.4]],
@@ -524,7 +525,7 @@ document.addEventListener("keydown", (ev) => {
   else if (k === "escape" && (B.tsel || B.bsel)) { B.tsel = null; B.bsel = null; showSel(); draw(); }
   else if ((k === "delete" || k === "backspace") && B.tsel) { ev.preventDefault(); $("bld-tdel").click(); }
   else if ((k === "delete" || k === "backspace") && B.bsel) { ev.preventDefault(); $("bld-bdel").click(); }
-  else if ((k === "q" || k === "e") && (B.bsel || B.tool === "bplace" || B.tool === "pstamp")) { const d = k === "q" ? 15 : -15; if (B.bsel) turnSel(d); else { B.placeAngle = (B.placeAngle || 0) + d; msg(`New buildings face ${((B.placeAngle % 360) + 360) % 360}\u00B0.`); } }
+  else if ((k === "q" || k === "e") && (B.bsel || B.tool === "bplace" || B.tool === "pbuild" || B.tool === "pstamp")) { const d = k === "q" ? 15 : -15; if (B.bsel) turnSel(d); else { B.placeAngle = (B.placeAngle || 0) + d; msg(`New buildings face ${((B.placeAngle % 360) + 360) % 360}\u00B0.`); } }
   else if (k === "enter" && B.shape.length > 2) fillShape();
 });
 
@@ -717,7 +718,7 @@ cv.addEventListener("pointerdown", (ev) => {
     cv.style.cursor = "grabbing";
     return;
   }
-  if (B.tool === "bplace") return placeStructure(x, y);
+  if (B.tool === "bplace" || B.tool === "pbuild") return placeStructure(x, y);
   if (B.tool === "pplace") return placePhoto(x, y);
   if (B.tool === "pstamp") return stampShape(x, y);
   if (B.tool === "pfence") { fencePoint(x, y); return; }
@@ -1198,6 +1199,7 @@ function placeStructure(x, y) {
   (h.spec.scenery ||= []).push(site);
   settleStructure(s);
   touch(); E().scen = true;
+  if (B.tool === "pbuild") { draw(); return msg(`Placed: ${structName(s)}. Click again for another; to move or change it, use Select on the Buildings tab.`); }
   B.bsel = s; setTool("bselect"); B.bsel = s; showSel(); draw();
   msg(`Placed: ${structName(s)}. Drag it to move it; use the buttons to turn it or change it.`);
 }
@@ -1424,7 +1426,7 @@ $("bld-pmake").onclick = async () => {
     const wallPx = r.h - roofRows, storeys = Math.max(1, Math.min(3, Math.round(wallPx / r.w * W / 3.2)));
     PRESETS.photo = { label: "From photo", w: W, d: D, b: { name: t === "clubhouse" ? "clubhouse" : "building", eave: Math.round((0.3 + 3.1 * storeys) * 100) / 100,
       roof: flat ? "flat" : "hip", ridge: flat ? 0 : Math.round(W * 0.18 * 10) / 10, storeys, texture: t === "clubhouse" ? "siding" : "siding", wall: wallC, roofColor: roofC } };
-    B.preset = "photo"; showPreset(); setTool("bplace");
+    B.preset = "photo"; showPreset(); setTool("pbuild");
     msg(`Ready: a ${storeys}-storey ${t} with a ${flat ? "flat" : "pitched"} roof in the photo's colours. Click to place it (Q / E turn it first); Select changes it after.`);
   } else if (t === "shape") {
     B.stamp = { mask: r.mask, w: r.w, h: r.h, surf: +$("bld-psurf").value, size: Math.max(2, +$("bld-psize2").value || 20) };
@@ -1493,8 +1495,8 @@ function finishFence() {
   site.clear = siteBox(site);
   (h.spec.scenery ||= []).push(site);
   touch(); E().scen = true;
-  B.bsel = { site, f }; setTool("bselect"); B.bsel = { site, f }; showSel(); draw();
-  msg(`Built a ${structName(B.bsel).toLowerCase()}. Select lets you move, turn or recolour it.`);
+  draw();
+  msg(`Built a ${structName({ site, f }).toLowerCase()}. Click on for another, or use Select on the Buildings tab to move, turn or recolour it.`);
 }
 function drawPhotoPreview(g) {
   if (B.tool === "pstamp" && B.stamp && B.hover) {   // the shape under the pointer

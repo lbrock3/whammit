@@ -101,7 +101,7 @@
                 <li><b>Trees</b>: <b>Pick</b> a tree to change its type or size, drag it somewhere else, or delete it. <b>Change type</b> brushes a new type over many trees at once. <b>Plant one</b>, <b>Plant a group</b> and <b>Remove</b> do what they say.</li>
                 <li><b>Buildings</b>: choose a house, shed, pavilion, chairs or an umbrella and click to place it. <b>Select</b> one to move it (drag), turn it, resize it, change its roof, storeys and colours, or delete it.</li>
                 <li><b>Tees</b> (Hole tab): choose a tee set, then <b>Move tee</b> or <b>Lay tee box</b> (a levelled box facing down the hole, sized with the brush slider). <b>New tee set</b>, <b>Rename</b> and <b>Delete set</b> change the course's sets; each set's yardage shows under them.</li>
-                <li><b>From a photo</b> (Buildings tab): pick a picture, say what it is, check the cut-out and press <b>Make it</b>, then click to place it.</li>
+                <li><b>From photo</b>: pick a picture of a tree, sign, statue, house, clubhouse, fence, or an aerial view of a bunker or pond, say what it is, check the cut-out and press <b>Make it</b>, then click to place it.</li>
                 <li><b>Terrain</b> paints fairway, rough, bunkers, water and so on; <b>Elevation</b> raises and lowers the ground.</li>
                 <li><b>Game cam here</b> (Hole tab) shows the game's view from any spot, to check your work.</li>
                 <li>Ctrl+Z undoes. Nothing changes in the game until you <b>save</b>: your version is saved as its own course, and the original stays as it is.</li>
@@ -113,6 +113,7 @@
               <button data-tab="elev" class="btn">Elevation</button>
               <button data-tab="plants" class="btn">Trees</button>
               <button data-tab="build" class="btn">Buildings</button>
+              <button data-tab="photo" class="btn">From photo</button>
             </div>
             <div class="bld-pane" data-pane="hole">
               <div class="row">
@@ -192,8 +193,22 @@
                 <button data-tool="bselect" class="btn">Select</button>
                 <button data-tool="pan" class="btn">Move map</button>
               </div>
-              <details class="bld-photo" id="bld-photo">
-                <summary>From a photo&hellip;</summary>
+              <div id="bld-bsel" class="bld-sel hidden">
+                <p id="bld-bseltext"></p>
+                <div class="row"><button id="bld-brl" class="btn" title="Turn left (Q)">&#8634; Turn</button><button id="bld-brr" class="btn" title="Turn right (E)">Turn &#8635;</button><button id="bld-bsm" class="btn">Smaller</button><button id="bld-bbg" class="btn">Bigger</button></div>
+                <div class="row bld-bopts" id="bld-bhouse">
+                  <label>Storeys <select id="bld-bstoreys"><option>1</option><option>2</option><option>3</option></select></label>
+                  <label>Roof <select id="bld-broof"><option value="hip">Hip</option><option value="gable">Gable</option><option value="flat">Flat</option></select></label>
+                  <label>Walls <select id="bld-btex"><option value="siding">Siding</option><option value="brick">Brick</option></select></label>
+                </div>
+                <div class="row bld-bopts" id="bld-bchairs"><label>Chairs <select id="bld-bn"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label></div>
+                <div class="bld-colors"><span>Walls</span><div id="bld-bwall"></div></div>
+                <div class="bld-colors"><span>Roof</span><div id="bld-broofc"></div></div>
+                <div class="row"><button id="bld-bdel" class="btn">Delete</button></div>
+              </div>
+            </div>
+            <div class="bld-pane" data-pane="photo">
+              <div class="bld-photo" id="bld-photo">
                 <p class="bld-photo-help">Pick a picture of a tree, sign, statue, house, clubhouse, fence, or an aerial view of a bunker or pond. The editor cuts it out and makes something to place.</p>
                 <input type="file" id="bld-pfile" accept="image/*">
                 <label>It's a <select id="bld-ptype">
@@ -215,19 +230,11 @@
                 </div>
                 <button id="bld-pmake" class="btn primary" disabled>Make it</button>
                 <p id="bld-pmsg" class="bld-photo-help"></p>
-              </details>
-              <div id="bld-bsel" class="bld-sel hidden">
-                <p id="bld-bseltext"></p>
-                <div class="row"><button id="bld-brl" class="btn" title="Turn left (Q)">&#8634; Turn</button><button id="bld-brr" class="btn" title="Turn right (E)">Turn &#8635;</button><button id="bld-bsm" class="btn">Smaller</button><button id="bld-bbg" class="btn">Bigger</button></div>
-                <div class="row bld-bopts" id="bld-bhouse">
-                  <label>Storeys <select id="bld-bstoreys"><option>1</option><option>2</option><option>3</option></select></label>
-                  <label>Roof <select id="bld-broof"><option value="hip">Hip</option><option value="gable">Gable</option><option value="flat">Flat</option></select></label>
-                  <label>Walls <select id="bld-btex"><option value="siding">Siding</option><option value="brick">Brick</option></select></label>
-                </div>
-                <div class="row bld-bopts" id="bld-bchairs"><label>Chairs <select id="bld-bn"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label></div>
-                <div class="bld-colors"><span>Walls</span><div id="bld-bwall"></div></div>
-                <div class="bld-colors"><span>Roof</span><div id="bld-broofc"></div></div>
-                <div class="row"><button id="bld-bdel" class="btn">Delete</button></div>
+              </div>
+              <div class="bld-tools three">
+                <button data-tool="pplace" class="btn">Place object</button>
+                <button data-tool="pstamp" class="btn">Stamp shape</button>
+                <button data-tool="pfence" class="btn">Draw fence</button>
               </div>
             </div>
             <div id="bld-brush" class="bld-brush">
