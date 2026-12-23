@@ -264,7 +264,17 @@ const SW_CLUB = CLUBS.findIndex(c => c[0] === "S Wedge");
 export const HOOK = -2, SLICE = 4, FLOP = 5, WEDGE_MIN = 11;   // flops: pitching, sand and lob wedges
 export const curveOf = (shape) => shape === SLICE ? 3.6 : shape === HOOK ? -4.4 : Math.max(-1, Math.min(1, Math.round(shape) || 0));
 export const SHAPE_START = 1.8, SHAPE_TILT = 0.13;
-export const SIDEHILL = 1.0;
+export const SIDEHILL = 1.6, SIDEHILL_START = 0.36;
+// the lie's slope square to the aim (rise per yard to the right; + = ball above your feet) and
+// along it (+ = uphill), capped at 15%
+export function sideSlope(hole, x, y, yaw) {
+  const [gx, gy] = hole.gradientAt(x, y);
+  return Math.max(-0.15, Math.min(0.15, gx * Math.cos(yaw) - gy * Math.sin(yaw)));
+}
+export function upSlope(hole, x, y, yaw) {
+  const [gx, gy] = hole.gradientAt(x, y);
+  return Math.max(-0.15, Math.min(0.15, gx * Math.sin(yaw) + gy * Math.cos(yaw)));
+}
 export const CHIP_SPEED = 0.42, FLOP_SPEED = 0.62;   // a full chip's ball speed, as a share of the club's full swing     // spin-axis tilt (rad) per unit of side slope
 export function launchFor(club, accuracy, shape = 0) {
   const acc = Math.max(-45, Math.min(45, accuracy));
@@ -314,12 +324,13 @@ export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed
 
   let { start: off, tilt } = launchFor(club, chip ? accuracy * 0.5 : flop ? accuracy * 0.8 : accuracy, chip || flop ? 0 : shape);
   // Sidehill lies, as in Links 386: with the ball above your feet (ground rising to the right
-  // of the aim line, for a right-hander) it draws; below your feet it fades.  About 3 yards
-  // of curve on a 150-yard shot from a 4% side slope.
+  // of the aim line, for a right-hander) the face sits closed, so the ball starts left and
+  // draws; below your feet it starts right and fades.  About 8 yards on a 150-yard shot from a
+  // 4% side slope; half that for a chip or a flop.
   if (lie !== TEE) {
-    const [gx, gy] = hole.gradientAt(sx, sy);
-    const side = gx * Math.cos(yaw) - gy * Math.sin(yaw);      // rise per yard to the right
-    tilt -= SIDEHILL * Math.max(-0.15, Math.min(0.15, side));
+    const side = sideSlope(hole, sx, sy, yaw) * (chip || flop ? 0.5 : 1);
+    tilt -= SIDEHILL * side;
+    off -= SIDEHILL_START * side;
   }
   const ca = Math.cos(off), sa = Math.sin(off);
   const aim = [ax * ca + ay * sa, -ax * sa + ay * ca];

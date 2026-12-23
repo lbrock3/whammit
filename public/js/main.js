@@ -1,6 +1,6 @@
 // Just Tap It In browser client.
-import { Course, useTees, GREEN, FRINGE, SAND, TERRAIN_NAMES, BASE_COLORS } from "/shared/course.js";
-import { CLUBS, PUTTER, DEVASTATOR, DOUBLE_BOOST, devBoost, TRAJ, trajCarry, SURFACE, suggestClub, suggestClubFor, suggestPutter, isPutter, putterReach, simulateShot } from "/shared/physics.js";
+import { Course, useTees, GREEN, FRINGE, SAND, TEE, TERRAIN_NAMES, BASE_COLORS } from "/shared/course.js";
+import { CLUBS, PUTTER, DEVASTATOR, DOUBLE_BOOST, devBoost, TRAJ, trajCarry, SURFACE, suggestClub, suggestClubFor, suggestPutter, sideSlope, upSlope, isPutter, putterReach, simulateShot } from "/shared/physics.js";
 import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, MULLIGAN_RULES, SCORING, TAP_INS, HOLE_SETS, cleanSettings, describeSettings, mulligansLeft, skinsResult } from "/shared/settings.js";
 import { findPuttLine } from "/shared/puttline.js";
 import { planDrive } from "/shared/drive_plan.js";
@@ -1462,8 +1462,24 @@ function drawInfoStack() {
       : explode ? `Explosion shot, ${less}`
       : (SURFACE[lie] || SURFACE[0])[0] < 0.9 ? `Less spin: ${less}, runs out` : `About ${Math.round((1 - m) * 100)}% less distance`;
   }
+  // the slope of the lie, against the aim: ball above or below the feet, uphill or downhill
+  let slopeTag = "";
+  if (!putting && lie !== null && lie !== TEE) {
+    const [bx, by] = p.ball, yawNow = mine ? S.aimYaw : (S.remoteAim ?? S.aimYaw);
+    const side = sideSlope(S.hole, bx, by, yawNow), up = upSlope(S.hole, bx, by, yawNow);
+    const parts = [];
+    if (Math.abs(side) >= 0.01) parts.push(`${Math.round(Math.abs(side) * 100)}% ${side > 0 ? "above" : "below"} feet`.replace(" feet", parts.length || Math.abs(up) >= 0.01 ? "" : " feet"));
+    if (Math.abs(up) >= 0.01) parts.push(`${Math.round(Math.abs(up) * 100)}% ${up > 0 ? "up" : "down"}`);
+    slopeTag = parts.join(" \u00B7 ") || "flat";
+    if (Math.abs(side) >= 0.01 && !leonNow()) {
+      const yds = Math.round(Math.abs(side) * 1.3 * (S.shape === 2 || S.shape === 5 ? 0.5 * clubMax(club) : carryOf(club)));
+      if (yds >= 1) effect = `${side > 0 ? "Pulls left" : "Pushes right"} ~${yds} yd${yds === 1 ? "" : "s"}` + (effect.startsWith("Clean") ? "" : ` \u00B7 ${effect.replace(/^About /, "").replace(/^Less spin: about /, "").replace(/, runs out$/, "").replace(/ less distance$/, " shorter")}`);
+    }
+  }
   if (leonNow()) effect = "Leon Mode: a worm burner, about 150 yds";
-  text(lie !== null ? TERRAIN_NAMES[lie] : "-", x + 28, yLie + 4, WHITE, FONT(9.5));
+  const nm = lie !== null ? TERRAIN_NAMES[lie] : "-";
+  text(nm, x + 28, yLie + 4, WHITE, FONT(9.5));
+  if (slopeTag) text(slopeTag, x + 28 + textW(nm, FONT(9.5)) + 6, yLie + 5, GOLD, FONT(7.5));
   text(effect, x + 28, yLie + 15, SUB, FONT(7, false));
 
   if (lineAllowed()) button(S.showLine ? "Hide putting line (L)" : "Show putting line (L)", x, yProf - 24, w, 18, toggleLine, true, S.showLine ? "dark" : "gold");

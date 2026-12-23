@@ -45,6 +45,10 @@ Then open http://localhost:3000. To test multiplayer by yourself, open a second 
 
 On a computer the buttons show their keys too: **Mulligan [U]** and **Keep shot [K]** after a shot, **Next hole [N]**, **Back to the clubhouse [Enter]** and **Close [Tab]** on the scorecard. A touch-screen laptop such as a Surface counts as a computer, and an iPad shows them as soon as you type on a keyboard.
 
+### Sidehill lies
+
+An uneven lie now moves the ball left or right. With the ball **above your feet** the face sits closed: the ball starts left and draws (about 8 yds left on a 150-yard shot from a 4% slope). With it **below your feet** it starts right and fades the same amount. Chips and flops feel half of it; the tee box is always flat. The lie box at the bottom left shows the slope in gold beside the lie, e.g. **Fairway 4% above feet**, or **5% above · 3% down** when the ground also runs uphill or downhill along the shot, and its second line says which way and roughly how far it will move the ball (**Pulls left ~8 yds**). It follows your aim, so turning changes the reading.
+
 ### Club suggestions
 
 At the start of each shot the game picks the club for you by flying every club's full swing from your ball in today's wind, from your actual lie, over the real ground: into a 15 mph wind a 151-yard shot that is normally an 8 iron gets a 6 iron, downwind a 9 iron. Rough, pine straw, sand (and the sand wedge's explosion), sidehill lies and up- or downhill shots are all counted. Trees are left out, so it's the club for the distance, not for the trouble in the way. In a bunker it hands you the **sand wedge** whenever the sand wedge can reach from there (about 75 yds of carry out of the sand); only a fairway bunker farther out than that gets a longer club.
