@@ -171,6 +171,16 @@ function connect() {
     if (!S.myPids.has(m.pid) && S.view && !S.anim && Math.abs(angDiff(m.yaw, S.viewYaw)) > 0.42) { S.aimYaw = m.yaw; renderView(); }
   });
   sock.on("notice", (n) => { S.notice = [n, 4]; if (S.mode === "lobby") { $("lobby-msg").textContent = n; $("btn-start").disabled = false; } });
+  sock.on("seat", (m) => { S.myPids = new Set(m.players || []); });
+  sock.on("kicked", () => {
+    voice.leave();
+    S.chat = []; closeChat();
+    S.session = null;
+    sessionStorage.removeItem("fw386");
+    localStorage.removeItem("fw386-resume");
+    const u = new URL(location.href); u.searchParams.delete("room"); history.replaceState(null, "", u);
+    toTitle("The host removed you from that game.");
+  });
   sock.on("t-update", (t) => { if (S.tour && S.tour.code === t.code) showTourBoard(t); });
   sock.on("disconnect", () => { if (S.mode === "play") S.notice = ["Connection lost - reconnecting...", 3]; });
   return sock;
@@ -432,7 +442,8 @@ function showLobby(info) {
   const u = new URL(location.origin); u.searchParams.set("room", info.code);
   $("share-link").value = u.href;
   $("lobby-players").innerHTML = info.players.map((p, i) =>
-    `<li class="${p.connected ? "" : "away"}"><span class="dot" style="background:${PCOL[i % 8]}"></span>${escapeHtml(p.name)} <small>- ${(DIFF[p.difficulty] || DIFF.normal).label}</small>${p.connected ? "" : " (away)"}</li>`).join("");
+    `<li class="${p.connected ? "" : "away"}"><span class="dot" style="background:${PCOL[i % 8]}"></span>${escapeHtml(p.name)} <small>- ${(DIFF[p.difficulty] || DIFF.normal).label}</small>${p.connected ? "" : " (away)"}${S.isHost && canKick(info.players, p) ? ` <button class="btn kick" data-kick="${p.id}" title="Remove ${escapeHtml(p.name)} from the game">Remove</button>` : ""}</li>`).join("");
+  for (const b of $("lobby-players").querySelectorAll("[data-kick]")) b.onclick = () => kickPlayer(+b.dataset.kick, info.players);
   const conds = cleanSettings(info.settings), tour = info.tournament;
   const canSet = S.isHost && !tour;
   $("lobby-settings-wrap").classList.toggle("hidden", !canSet);
@@ -983,7 +994,7 @@ window.addEventListener("keydown", (e) => {
   else if (k === "v" || k === "V") { if (myTurn()) renderView(); }
   else if (k === "Enter") nextHole();
   else if (k === "n" || k === "N") { if (S.state && S.state.phase === "hole_done") nextHole(); }
-  else if (k === "Escape") { if (S.swing.state === "back" || S.swing.state === "down") S.swing.reset(); else if (S.showKeys) S.showKeys = false; else if (S.menuOpen) S.menuOpen = false; else if (S.showCard) S.showCard = false; else S.menuOpen = true; }
+  else if (k === "Escape") { if (S.swing.state === "back" || S.swing.state === "down") S.swing.reset(); else if (S.showKeys) S.showKeys = false; else if (S.menuOpen) S.menuOpen = false; else if (S.showCard) S.showCard = false; else { S.menuOpen = true; S.kickMenu = false; } }
 });
 
 canvas.addEventListener("pointerdown", (e) => {
@@ -1649,7 +1660,7 @@ function drawBottomButtons() {
   const labels = [[unread ? `Chat (${unread})` : "Chat", openChat, unread || S.chatTyping ? "gold" : "dark"],
     [voice.on ? (voice.muted ? "Unmute" : "Mute") : "Voice", voice.on ? toggleMute : toggleVoice, voice.on && !voice.muted ? "green" : "dark"],
     ["Scorecard", () => { S.showCard = !S.showCard; }, "dark"],
-    ["Menu", () => { S.menuOpen = !S.menuOpen; }, "dark"]];
+    ["Menu", () => { S.menuOpen = !S.menuOpen; S.kickMenu = false; }, "dark"]];
   const st = S.state;
   if (st.phase === "playing" && st.mulliganFor !== null && st.mulliganFor !== undefined && S.myPids.has(st.mulliganFor) && !busy()) {
     const q = st.players[st.mulliganFor];
@@ -1698,8 +1709,34 @@ function drawChatAndVoice() {
   });
 }
 
+// ---- the host removes a player (lobby list, or Menu > Remove a player during the round)
+// the host can't remove their own last player: that's what Leave is for
+function canKick(players, p) {
+  const me = S.session && S.session.clientId;
+  return p.client !== me || players.filter(q => q.client === me).length > 1;
+}
+function kickPlayer(pid, players) {
+  const p = players.find(q => q.id === pid);
+  if (!p || !S.socket || !confirm(`Remove ${p.name} from the game?${S.mode === "play" ? " Their score so far goes with them." : ""}`)) return;
+  S.socket.emit("kick", { pid }, (r) => {
+    if (r && !r.ok) { if (S.mode === "lobby") $("lobby-msg").textContent = r.error; else S.notice = [r.error, 4]; }
+  });
+  S.menuOpen = false; S.kickMenu = false;
+}
+function drawKickMenu() {
+  const st = S.state, list = st.players.filter(p => canKick(st.players, p));
+  const rows = [...list.map(p => [`Remove ${p.name}`, () => kickPlayer(p.id, st.players)]), ["Back", () => { S.kickMenu = false; }]];
+  const w = 220, h = 36 + rows.length * 26, x = (SW - w) / 2, y = Math.max(8, Math.min(44, SH - h - 8));
+  rrect(x, y, w, h, 4, "rgba(9,18,30,0.95)");
+  ctx.fillStyle = GOLD; ctx.fillRect(x, y, w, 3);
+  text("REMOVE A PLAYER", x + 12, y + 12, GOLD, FONT(8));
+  hud(x, y, w, h);
+  rows.forEach(([l, fn], i) => button(l, x + 12, y + 30 + i * 26, w - 24, 21, fn, !S.anim || i === rows.length - 1, i === rows.length - 1 ? "gold" : "dark"));
+}
+
 // ---- menu popup
 function drawMenu() {
+  if (S.kickMenu) return drawKickMenu();
   const canAim = myTurn() && S.swing.state === "idle";
   const rows = [
     ["Rotate left 15\u00B0  (Q)", () => rotateAim(-15), canAim],
@@ -1716,8 +1753,9 @@ function drawMenu() {
     ...(wussHere() ? [[`Putting line (Wuss): ${S.showLine ? "on" : "off"}  (L)`, () => setLinePref(!S.showLine)]] : []),
     [`Power guide on the gauge: ${S.showGuide ? "on" : "off"}`, () => { S.showGuide = !S.showGuide; localStorage.setItem("fw386-guide", S.showGuide ? "1" : "0"); }, true],
     ...(TOUCH ? [] : [["Keyboard shortcuts  (?)", toggleKeys]]),
+    ...(S.isHost && S.state && S.state.players.some(p => canKick(S.state.players, p)) ? [["Remove a player...", () => { S.kickMenu = true; }]] : []),
     ["Leave the game", () => { S.menuOpen = false; leaveGame(); }],
-    ["Close", () => { S.menuOpen = false; }],
+    ["Close", () => { S.menuOpen = false; S.kickMenu = false; }],
   ];
   const w = 220, h = 36 + rows.length * 26, x = (SW - w) / 2, y = Math.max(8, Math.min(44, SH - h - 8));
   rrect(x, y, w, h, 4, "rgba(9,18,30,0.95)");

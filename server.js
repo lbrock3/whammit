@@ -683,6 +683,32 @@ io.on("connection", (socket) => {
   });
   socket.on("voice-leave", () => voiceLeave(socket));
 
+  // host only: take a player out of the lobby or the round
+  socket.on("kick", ({ pid } = {}, ack = () => {}) => {
+    const room = getRoom();
+    if (!room || room.host !== socket.data.client) return ack({ ok: false, error: "Only the host can remove players." });
+    const g = room.game, p = g.players[pid];
+    if (!p) return ack({ ok: false, error: "That player has already gone." });
+    if (p.client === room.host && g.players.filter(q => q.client === room.host).length === 1)
+      return ack({ ok: false, error: "You can't remove yourself. Use Leave instead." });
+    const t = room.tournament && TOURS.get(room.tournament);
+    if (t && p.entry && g.phase !== "lobby" && g.phase !== "round_done") TOURS.update(t, p.entry, p.scores, "withdrew");
+    const clientId = p.client, name = p.name;
+    g.removePlayer(pid);
+    // a device with nobody left on it is out of the game for good (its seat can't be rejoined)
+    if (!g.players.some(q => q.client === clientId)) {
+      const c = room.clients.get(clientId);
+      room.clients.delete(clientId);
+      const s = c && c.socketId && io.sockets.sockets.get(c.socketId);
+      if (s) { voiceLeave(s); s.leave(room.code); s.data.room = null; s.emit("kicked", { name }); }
+    }
+    // everyone left: their players' new numbers
+    for (const [id, c] of room.clients) if (c.socketId) io.to(c.socketId).emit("seat", { players: mine(room, id) });
+    io.to(room.code).emit("notice", `The host removed ${name} from the game`);
+    if (g.phase === "lobby") broadcastLobby(room); else broadcastState(room);
+    ack({ ok: true });
+  });
+
   socket.on("leave", () => { voiceLeave(socket); dropClient(socket, true); });
   socket.on("disconnect", () => { voiceLeave(socket); dropClient(socket, false); });
 });

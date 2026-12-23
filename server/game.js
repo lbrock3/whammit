@@ -85,6 +85,23 @@ export class Game {
     this.players.forEach((p, i) => { p.id = i; });
   }
 
+  // The host removes a player, in the lobby or mid-round: the rest renumber (ids are indexes),
+  // the honor order and whose turn it is follow, and the last shot can no longer be taken back.
+  removePlayer(pid) {
+    const gone = this.players[pid];
+    if (!gone) return false;
+    const turnWas = this.turn, keep = this.players.filter(p => p !== gone), map = new Map();
+    keep.forEach((p, i) => { map.set(p.id, i); p.id = i; });
+    this.players = keep;
+    this.honors = (this.honors || []).filter(id => map.has(id)).map(id => map.get(id));
+    this.lastShot = null;
+    if (this.phase === "playing") {
+      if (turnWas === pid || turnWas === null || !map.has(turnWas)) this.advanceTurn();
+      else this.turn = map.get(turnWas);
+    }
+    return true;
+  }
+
   setConnected(clientId, on) {
     for (const p of this.players) if (p.client === clientId) p.connected = on;
   }
