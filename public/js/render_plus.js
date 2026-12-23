@@ -4,7 +4,7 @@
 // tree sprites with mipmaps.  Like the classic renderer it draws one still
 // picture per shot, so it can afford the extra work.
 
-import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, CART, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, JMAPLE, makeRng, greenRelief } from "/shared/course.js";
+import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, CART, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, JMAPLE, NPINE, makeRng, greenRelief } from "/shared/course.js";
 import { Renderer } from "./render.js";
 import { prepareScenery, sceneryGround, inClearing, drawScenery } from "./scenery.js";
 
@@ -77,6 +77,26 @@ function sprite(kind, variant) {
         clumps.push({ x: w / 2 + d * tr, y: ty + h * 0.03 * Math.abs(d) + N(h * 0.014), r: w * rng.uniform(0.05, 0.085), z: rng.uniform(0, 10) * (1 - Math.abs(d) * 0.5) });
       }
     }
+  } else if (kind === NPINE) {   // small northern pine (white / red / Scots): open whorls of flat needle tufts on a short trunk
+    w = 150; h = 210;
+    trunk = { x: w / 2 + N(2), top: h * 0.04, w0: 9, w1: 3, branches: [] };
+    const whorls = 7, lim = w / 2 - 4;
+    for (let t = 0; t < whorls; t++) {
+      const f = t / (whorls - 1), wy = h * (0.06 + 0.66 * f) + N(h * 0.015);
+      const span = w * (0.12 + 0.34 * Math.pow(f, 0.8));   // wider whorls lower down, a few gaps
+      for (const side of [-1, 1]) {
+        if (t > 0 && rng.random() < 0.18) continue;
+        const bx = w / 2 + side * span * rng.uniform(0.55, 1), by = wy + rng.uniform(-3, 5);
+        const cx = Math.max(-lim, Math.min(lim, bx - w / 2)) + w / 2;
+        trunk.branches.push([cx, by]);
+        for (let i = 0; i < 26; i++) {   // a flat, wide tuft hanging off the branch end
+          const r = w * rng.uniform(0.03, 0.055), dx = N(span * 0.3), x = Math.max(r + 1, Math.min(w - r - 1, (cx + w / 2) / 2 + (cx - w / 2) * 0.5 + dx));
+          clumps.push({ x, y: Math.max(r + 1, by + N(h * 0.018) - Math.abs(dx) * 0.08), r, z: rng.uniform(0, 9) });
+        }
+      }
+      for (let i = 0; i < 10; i++) { const r = w * rng.uniform(0.03, 0.05); clumps.push({ x: w / 2 + N(w * 0.05), y: wy + N(h * 0.02), r, z: rng.uniform(0, 9) }); }
+    }
+    for (let i = 0; i < 14; i++) { const r = w * rng.uniform(0.03, 0.05); clumps.push({ x: w / 2 + N(w * 0.035), y: Math.max(r + 1, h * 0.03 + rng.random() * h * 0.06), r, z: rng.uniform(0, 9) }); }
   } else if (kind === BIG_OAK) {  // a lone old oak (Woodland's 1st): short, massive, flared trunk under a dome far wider than tall
     w = 330; h = 210;
     trunk = { x: w / 2, top: h * 0.55, w0: 46, w1: 26, flare: true, branches: [] };
@@ -146,7 +166,8 @@ function sprite(kind, variant) {
       }
     }
   }
-  const base = kind === SPRUCE ? [[30, 64, 44], [36, 70, 48], [60, 94, 90]][variant]      // two Norway, one blue
+  const base = kind === NPINE ? [[34, 68, 44], [30, 62, 40], [52, 82, 46]][variant]      // two white pines, one Scots
+    : kind === SPRUCE ? [[30, 64, 44], [36, 70, 48], [60, 94, 90]][variant]      // two Norway, one blue
     : kind === MAPLE ? [[60, 106, 36], [72, 116, 42], [56, 96, 36]][variant]
     : kind === AZALEA ? [44, 86, 34] : kind === DOGWOOD ? [70, 112, 46] : kind === OAK ? [56, 98, 38] : kind === BIG_OAK ? [[58, 100, 40], [54, 96, 38], [62, 104, 42]][variant] : kind === JMAPLE ? [[150, 40, 30], [132, 30, 34], [168, 58, 34]][variant] : [42, 80, 40];
   for (const c of clumps) {
@@ -200,7 +221,7 @@ export class RendererPlus {
     this.zs = new Float32Array(this.S);
     for (let i = 0; i < this.S; i++) this.zs[i] = 0.3 * Math.pow(this.zmax / 0.3, i / (this.S - 1));
     this.sprites = {};
-    for (const k of [PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, JMAPLE]) this.sprites[k] = [0, 1, 2].map(v => sprite(k, v));
+    for (const k of [PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, JMAPLE, NPINE]) this.sprites[k] = [0, 1, 2].map(v => sprite(k, v));
     this.rgba = new Uint8ClampedArray(W * H * 4);
     this.zbuf = new Float32Array(W * H);
   }
@@ -213,7 +234,7 @@ export class RendererPlus {
     // tree shadows, cast away from the sun
     const tanEl = Math.tan(SUN_EL), sdx = -Math.cos(SUN_AZ), sdy = -Math.sin(SUN_AZ);
     for (const [x, y, th, rad, kind] of hole.trees) {
-      const ch = kind === PINE ? th * 0.82 : kind === SPRUCE ? th * 0.45 : th * 0.6, cr = kind === PINE ? rad * 1.25 : rad * 1.1;
+      const ch = kind === PINE ? th * 0.82 : kind === SPRUCE ? th * 0.45 : kind === NPINE ? th * 0.5 : th * 0.6, cr = kind === PINE ? rad * 1.25 : rad * 1.1;
       const off = ch / tanEl, stretch = 1 / Math.sin(SUN_EL);
       const cx = x + sdx * off, cy = y + sdy * off;
       const R = cr * stretch + 1;
@@ -261,7 +282,7 @@ export class RendererPlus {
     // the band matches the hole's own woods: mostly pines in Georgia, mostly hardwoods in Indiana
     const woody = hole.trees.filter(t => t[4] !== AZALEA);
     const oakShare = woody.length ? woody.filter(t => t[4] === OAK).length / woody.length : 0.15;
-    const local = woody.filter(t => t[4] === SPRUCE || t[4] === MAPLE).length > woody.length * 0.1;   // courses with their own tree mix
+    const local = woody.filter(t => t[4] === SPRUCE || t[4] === MAPLE || t[4] === NPINE).length > woody.length * 0.1;   // courses with their own tree mix
     const BAND = 26, area = (hole.W + 2 * BAND) * (hole.L + 2 * BAND) - hole.W * hole.L;
     for (let k = 0; k < area / 26; k++) {
       const x = rng.uniform(-BAND, hole.W + BAND), y = rng.uniform(-BAND, hole.L + BAND);
@@ -405,7 +426,7 @@ export class RendererPlus {
       const [x, y, th, rad, kind] = trees[i];
       const sp = this.sprites[kind][i % 3];
       // broadleaf crowns keep the picture's own proportions, so tall oaks don't get squeezed into lollipops
-      const widthY = kind === PINE ? rad * 3.0 : kind === SPRUCE ? rad * 2.3 : kind === AZALEA ? rad * 2.3 : Math.max(rad * 2.5, th * sp.w / sp.h * 0.95);
+      const widthY = kind === PINE ? rad * 3.0 : kind === SPRUCE ? rad * 2.3 : kind === NPINE ? rad * 2.6 : kind === AZALEA ? rad * 2.3 : Math.max(rad * 2.5, th * sp.w / sp.h * 0.95);
       const flip = (i * 2654435761 >>> 0) % 2 === 1;   // mirror half the trees so neighbours differ
       const hpx = th / depth * cam.f, wpx = widthY / depth * cam.f;
       if (hpx < 2) continue;
