@@ -54,7 +54,7 @@ if '--write' in sys.argv:
     t[pond&~keep]=4
     t[sand&~np.isin(t,[2,5])&~pond]=3
     # flatten the water surface to its rim's low point and sink it a little
-    zz=z.astype(np.int64).copy()
+    raise SystemExit("height step is done separately (see git history): decode() returns yards, not raw u16")
     rim=ndimage.binary_dilation(pond,iterations=3)&~pond
     lvl=int(np.percentile(zz[rim],10))
     zz[pond]=np.minimum(zz[pond],lvl)
