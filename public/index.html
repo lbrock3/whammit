@@ -94,11 +94,23 @@
               <select id="bld-hole"></select>
               <button id="bld-next" class="btn">&rsaquo;</button>
             </div>
+            <details class="bld-guide" id="bld-guide">
+              <summary>How to use the editor</summary>
+              <ol>
+                <li>Pick the <b>hole</b> above. Drag the map with the right mouse button (or the <b>Move map</b> tool) and zoom with the wheel or + and &minus;.</li>
+                <li><b>Trees</b>: <b>Pick</b> a tree to change its type or size, drag it somewhere else, or delete it. <b>Change type</b> brushes a new type over many trees at once. <b>Plant one</b>, <b>Plant a group</b> and <b>Remove</b> do what they say.</li>
+                <li><b>Buildings</b>: choose a house, shed, pavilion, chairs or an umbrella and click to place it. <b>Select</b> one to move it (drag), turn it, resize it, change its roof, storeys and colours, or delete it.</li>
+                <li><b>Terrain</b> paints fairway, rough, bunkers, water and so on; <b>Elevation</b> raises and lowers the ground.</li>
+                <li><b>Game cam here</b> (Hole tab) shows the game's view from any spot, to check your work.</li>
+                <li>Ctrl+Z undoes. Nothing changes in the game until you <b>save</b>: your version is saved as its own course, and the original stays as it is.</li>
+              </ol>
+            </details>
             <div class="bld-tabs" id="bld-tabs">
               <button data-tab="hole" class="btn">Hole</button>
               <button data-tab="terrain" class="btn">Terrain</button>
               <button data-tab="elev" class="btn">Elevation</button>
-              <button data-tab="plants" class="btn">Plants</button>
+              <button data-tab="plants" class="btn">Trees</button>
+              <button data-tab="build" class="btn">Buildings</button>
             </div>
             <div class="bld-pane" data-pane="hole">
               <div class="row">
@@ -151,9 +163,37 @@
               </div>
               <label>Size <select id="bld-psize"><option value="0">Small</option><option value="1" selected>Medium</option><option value="2">Large</option></select></label>
               <div class="bld-tools three">
+                <button data-tool="tpick" class="btn">Pick</button>
+                <button data-tool="retype" class="btn">Change type</button>
+                <button data-tool="remove" class="btn">Remove</button>
                 <button data-tool="plant" class="btn">Plant one</button>
                 <button data-tool="group" class="btn">Plant a group</button>
-                <button data-tool="remove" class="btn">Remove</button>
+                <button data-tool="pan" class="btn">Move map</button>
+              </div>
+              <div id="bld-tsel" class="bld-sel hidden">
+                <p id="bld-tseltext"></p>
+                <div class="row"><button id="bld-tsmaller" class="btn">Smaller</button><button id="bld-tbigger" class="btn">Bigger</button><button id="bld-tdel" class="btn">Delete tree</button></div>
+              </div>
+            </div>
+            <div class="bld-pane" data-pane="build">
+              <div class="bld-tools three" id="bld-presets"></div>
+              <div class="bld-tools three">
+                <button data-tool="bplace" class="btn">Place</button>
+                <button data-tool="bselect" class="btn">Select</button>
+                <button data-tool="pan" class="btn">Move map</button>
+              </div>
+              <div id="bld-bsel" class="bld-sel hidden">
+                <p id="bld-bseltext"></p>
+                <div class="row"><button id="bld-brl" class="btn" title="Turn left (Q)">&#8634; Turn</button><button id="bld-brr" class="btn" title="Turn right (E)">Turn &#8635;</button><button id="bld-bsm" class="btn">Smaller</button><button id="bld-bbg" class="btn">Bigger</button></div>
+                <div class="row bld-bopts" id="bld-bhouse">
+                  <label>Storeys <select id="bld-bstoreys"><option>1</option><option>2</option><option>3</option></select></label>
+                  <label>Roof <select id="bld-broof"><option value="hip">Hip</option><option value="gable">Gable</option><option value="flat">Flat</option></select></label>
+                  <label>Walls <select id="bld-btex"><option value="siding">Siding</option><option value="brick">Brick</option></select></label>
+                </div>
+                <div class="row bld-bopts" id="bld-bchairs"><label>Chairs <select id="bld-bn"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label></div>
+                <div class="bld-colors"><span>Walls</span><div id="bld-bwall"></div></div>
+                <div class="bld-colors"><span>Roof</span><div id="bld-broofc"></div></div>
+                <div class="row"><button id="bld-bdel" class="btn">Delete</button></div>
               </div>
             </div>
             <div id="bld-brush" class="bld-brush">
@@ -182,6 +222,7 @@
             </div>
             <div class="row">
               <button id="bld-undo" class="btn">Undo all changes</button>
+              <button id="bld-download" class="btn" title="Download the saved course file, to send to whoever looks after the game">Download course file</button>
               <button id="bld-delete" class="btn hidden">Delete this copy</button>
               <button id="bld-back" class="btn">Back</button>
             </div>

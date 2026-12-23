@@ -36,13 +36,18 @@ const HELP = {
   plant: "Click to plant one of the chosen kind and size.",
   group: "Drag to plant a group: a stand of trees or a bed of azaleas. Strength sets how close together.",
   remove: "Click or drag over trees and bushes to remove them.",
+  tpick: "Click a tree to pick it, then click a tree type above to change it, use Smaller / Bigger, or Delete. Drag a tree to move it.",
+  retype: "Choose a tree type above, then click or drag over trees to change them all to that type (their sizes are kept).",
+  bplace: "Choose what to build above, then click on the map to place it. Q and E turn it before you click.",
+  bselect: "Click a building, chairs or umbrella to select it. Drag to move it; the buttons below turn it, resize it, change it or delete it. Delete key removes it.",
   pan: "Drag to move around the hole. The mouse wheel zooms.",
 };
-const BRUSH_TOOLS = new Set(["paint", "raise", "lower", "smooth", "flatten", "group", "remove"]);
+const BRUSH_TOOLS = new Set(["paint", "raise", "lower", "smooth", "flatten", "group", "remove", "retype"]);
 const STRENGTH_TOOLS = new Set(["raise", "lower", "smooth", "flatten", "group"]);
 const TAB_OF = { tee: "hole", pin: "hole", corner: "hole", camera: "hole", paint: "terrain", shape: "terrain",
-                 raise: "elev", lower: "elev", smooth: "elev", flatten: "elev", plant: "plants", group: "plants", remove: "plants" };
-const FIRST_TOOL = { hole: "tee", terrain: "paint", elev: "raise", plants: "plant" };
+                 raise: "elev", lower: "elev", smooth: "elev", flatten: "elev", plant: "plants", group: "plants", remove: "plants",
+                 tpick: "plants", retype: "plants", bplace: "build", bselect: "build" };
+const FIRST_TOOL = { hole: "tee", terrain: "paint", elev: "raise", plants: "tpick", build: "bplace" };
 // [height, radius] for small / medium / large
 const PLANT_SIZES = {
   [PINE]: [[14, 2.4], [20, 3], [27, 3.6]], [OAK]: [[9, 3.6], [13, 5], [17, 6.4]],
@@ -145,7 +150,7 @@ function setHole(i) {
   $("bld-name").value = h.name || "";
   $("bld-name").placeholder = `Hole ${B.cur + 1}`;
   $("bld-par").value = String(h.par);
-  B.shape = [];
+  B.shape = []; B.tsel = null; B.bsel = null; showSel();
   computeRange();
   buildImage();
   fitView();
@@ -173,6 +178,9 @@ for (const b of document.querySelectorAll("#bld-editor [data-tool]")) b.onclick 
 function setTool(t) {
   B.tool = t;
   B.shape = [];
+  if (t !== "tpick") B.tsel = null;
+  if (t !== "bselect") B.bsel = null;
+  if (typeof showSel === "function" && B.holes.length) showSel();
   for (const b of document.querySelectorAll("#bld-editor [data-tool]")) b.classList.toggle("on", b.dataset.tool === t);
   if (TAB_OF[t] && TAB_OF[t] !== B.tab) setTab(TAB_OF[t], true);
   $("bld-brush").classList.toggle("hidden", !BRUSH_TOOLS.has(t));
@@ -196,6 +204,7 @@ function setTerrainType(t) {
 for (const b of $("bld-kinds").querySelectorAll("[data-kind]")) b.onclick = () => setKind(+b.dataset.kind);
 function setKind(k) {
   B.kind = k;
+  if (B.tool === "tpick" && B.tsel && B.tsel[4] !== k) { pushUndo(snapHole(E())); retype(B.tsel, k); touch(); showSel(); draw(); }
   for (const b of $("bld-kinds").querySelectorAll("[data-kind]")) b.classList.toggle("on", +b.dataset.kind === k);
   if (k === AZALEA && +$("bld-size").value > 8 && B.tool === "group") { $("bld-size").value = "5"; showBrush(); }
 }
@@ -353,6 +362,11 @@ function draw() {
     if (s > 4) { g.strokeStyle = "rgba(0,0,0,.4)"; g.lineWidth = 1; g.stroke(); }
     g.globalAlpha = 1;
   }
+  drawStructures(g);
+  if (B.tsel) {
+    const [cx, cy] = toPx(B.tsel[0], B.tsel[1]);
+    g.strokeStyle = "#F2C14E"; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, Math.max(7, B.tsel[3] * s + 4), 0, 7); g.stroke();
+  }
   // the line of the hole and its aim corners
   const gc = (h.spec.green && h.spec.green.center) || h.pins[0];
   g.setLineDash([6, 5]); g.strokeStyle = "rgba(255,255,255,.75)"; g.lineWidth = 1.5;
@@ -418,12 +432,14 @@ function info() {
 
 function readout(x, y) {
   const h = H();
-  if (!h.inside(x, y)) { $("bld-read").textContent = ""; return; }
+  if (!h.inside(x, y)) { const st = hitStructure(x, y); $("bld-read").textContent = st ? structName(st) : ""; return; }
   const z = h.heightAt(x, y), zt = h.heightAt(...h.tee);
   const [gx, gy] = h.gradientAt(x, y), slope = Math.hypot(gx, gy) * 100;
   const dt = Math.hypot(x - h.tee[0], y - h.tee[1]);
   const rel = (z - zt) * FT;
-  $("bld-read").textContent = `${TERRAIN_NAMES[h.terrainAt(x, y)]} · ${rel >= 0 ? "+" : "\u2212"}${Math.abs(rel).toFixed(1)} ft vs the tee · slope ${slope.toFixed(1)}% · ${Math.round(dt)} yds from the tee`;
+  const tr = hitTree(x, y), st = hitStructure(x, y);
+  const what = st ? `${structName(st)} · ` : tr ? `${PLANT_NAMES[tr[4]]}, ${Math.round(tr[2] * FT)} ft tall · ` : "";
+  $("bld-read").textContent = `${what}${TERRAIN_NAMES[h.terrainAt(x, y)]} · ${rel >= 0 ? "+" : "\u2212"}${Math.abs(rel).toFixed(1)} ft vs the tee · slope ${slope.toFixed(1)}% · ${Math.round(dt)} yds from the tee`;
 }
 
 // ------------------------------------------------------------ undo / redo
@@ -432,7 +448,8 @@ function snapHole(e) {
   const h = e.hole;
   return { kind: "hole", e, height: h.height.slice(), terrain: h.terrain.slice(), colors: null,
            trees: h.trees.map(t => t.slice()), tee: h.tee.slice(), pins: h.pins.map(p => p.slice()),
-           route: (h.route || []).map(p => p.slice()), par: h.par, name: h.name, touched: e.touched, grid: e.grid };
+           route: (h.route || []).map(p => p.slice()), par: h.par, name: h.name, touched: e.touched, grid: e.grid,
+           scenery: JSON.stringify(h.spec.scenery || []), scen: e.scen };
 }
 function snapList() { return { kind: "list", list: B.holes.slice(), cur: B.cur }; }
 function pushUndo(snap) {
@@ -453,6 +470,8 @@ function restore(snap) {
   h.trees = snap.trees; h.indexTrees();
   h.tee = snap.tee; h.pins = snap.pins; h.pin = h.pins[0]; h.route = snap.route; h.par = snap.par; h.name = snap.name;
   e.touched = snap.touched; e.grid = snap.grid;
+  if (snap.scenery !== undefined) { h.spec.scenery = JSON.parse(snap.scenery); e.scen = snap.scen; }
+  B.tsel = null; B.bsel = null; showSel();
   const k = B.holes.indexOf(e);
   if (k >= 0) {
     if (k !== B.cur) setHole(k);
@@ -473,6 +492,10 @@ document.addEventListener("keydown", (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && k === "z" && !ev.shiftKey) { ev.preventDefault(); undo(); }
   else if ((ev.ctrlKey || ev.metaKey) && (k === "y" || (k === "z" && ev.shiftKey))) { ev.preventDefault(); redo(); }
   else if (k === "escape" && B.shape.length) { B.shape = []; draw(); }
+  else if (k === "escape" && (B.tsel || B.bsel)) { B.tsel = null; B.bsel = null; showSel(); draw(); }
+  else if ((k === "delete" || k === "backspace") && B.tsel) { ev.preventDefault(); $("bld-tdel").click(); }
+  else if ((k === "delete" || k === "backspace") && B.bsel) { ev.preventDefault(); $("bld-bdel").click(); }
+  else if ((k === "q" || k === "e") && (B.bsel || B.tool === "bplace")) { const d = k === "q" ? 15 : -15; if (B.bsel) turnSel(d); else { B.placeAngle = (B.placeAngle || 0) + d; msg(`New buildings face ${((B.placeAngle % 360) + 360) % 360}\u00B0.`); } }
   else if (k === "enter" && B.shape.length > 2) fillShape();
 });
 
@@ -536,6 +559,10 @@ function dab(x, y) {
     touch(true);
   } else if (t === "group") {
     plantGroup(x, y, R, st);
+  } else if (t === "retype") {
+    let n = 0;
+    for (const q of h.trees) if (q[4] !== B.kind && Math.hypot(q[0] - x, q[1] - y) < Math.max(R, q[3] * 0.7)) { retype(q, B.kind); n++; }
+    if (n) touch();
   } else if (t === "remove") {
     if (clearTreesIn(q => Math.hypot(q[0] - x, q[1] - y) < Math.max(R, q[3] * 0.7))) touch();
   }
@@ -659,6 +686,17 @@ cv.addEventListener("pointerdown", (ev) => {
     cv.style.cursor = "grabbing";
     return;
   }
+  if (B.tool === "bplace") return placeStructure(x, y);
+  if (B.tool === "bselect") {
+    B.bsel = hitStructure(x, y); showSel(); draw();
+    if (B.bsel) { pushUndo(snapHole(E())); B.stroke = { drag: "b", last: [x, y], moved: false }; }
+    return;
+  }
+  if (B.tool === "tpick") {
+    B.tsel = hitTree(x, y); showSel(); draw();
+    if (B.tsel) { pushUndo(snapHole(E())); B.stroke = { drag: "t", last: [x, y], moved: false }; }
+    return;
+  }
   if (!h.inside(x, y)) return;
   if (B.tool === "shape") {
     if (B.shape.length > 2) {
@@ -688,6 +726,18 @@ cv.addEventListener("pointermove", (ev) => {
     draw();
     return;
   }
+  if (st && st.drag) {
+    const dx = x - st.last[0], dy = y - st.last[1];
+    if (Math.abs(dx) + Math.abs(dy) > 0) {
+      if (st.drag === "t" && B.tsel) {
+        const nx = B.tsel[0] + dx, ny = B.tsel[1] + dy;
+        if (H().inside(nx, ny)) { B.tsel[0] = Math.round(nx * 10) / 10; B.tsel[1] = Math.round(ny * 10) / 10; }
+      } else if (st.drag === "b" && B.bsel) moveStructure(B.bsel, dx, dy);
+      st.last = [x, y]; st.moved = true;
+    }
+    draw();
+    return;
+  }
   if (st && st.last) {
     // dabs spaced along the drag so fast strokes stay continuous
     const [lx, ly] = st.last, d = Math.hypot(x - lx, y - ly), step = Math.max(0.5, brushR() * 0.3);
@@ -705,6 +755,12 @@ function endStroke() {
   if (st.timer) clearInterval(st.timer);
   B.stroke = null;
   if (st.pan) { cv.style.cursor = B.tool === "pan" ? "grab" : "crosshair"; return; }
+  if (st.drag) {
+    if (!st.moved) B.undo.pop();          // a click that only selected: nothing to undo
+    else { if (st.drag === "t") H().indexTrees(); else settleStructure(B.bsel); touch(); if (st.drag === "b") E().scen = true; }
+    showSel(); draw();
+    return;
+  }
   if (B.mode === "elev") { computeRange(); paintImage(0, H().rows, 0, H().cols); }
   draw();
 }
@@ -832,6 +888,7 @@ async function collectEdits() {
     const out = { src: e.src, par: h.par, name: h.name || "", tee: h.tee, pins: h.pins, route: h.route || [],
                   trees: h.trees.map(t => [t[0], t[1], t[2], t[3], t[4]]) };
     if (e.src === null) { out.width = h.W; out.length = h.L; }
+    if (e.scen) out.scenery = h.spec.scenery || [];
     if (e.grid || e.src === null) out.grid = await encodeGrid(h);
     holes.push(out);
   }
@@ -873,8 +930,233 @@ $("bld-delete").onclick = async () => {
 
 function msg(t) { $("bld-msg").textContent = t; }
 
+// ------------------------------------------------------------ trees: pick, change type, resize
+function sizeClass(q) {   // which of the kind's small / medium / large sizes this tree is nearest
+  const sz = PLANT_SIZES[q[4]] || PLANT_SIZES[PINE];
+  let best = 0; for (let k = 1; k < 3; k++) if (Math.abs(sz[k][0] - q[2]) < Math.abs(sz[best][0] - q[2])) best = k;
+  return [best, q[2] / sz[best][0]];
+}
+function retype(q, kind) {   // same size class and the same bit bigger or smaller, in the new kind's proportions
+  const [k, f0] = sizeClass(q), f = Math.max(0.75, Math.min(1.3, f0)), [th, rad] = PLANT_SIZES[kind][k];
+  q[2] = Math.round(th * f * 10) / 10; q[3] = Math.round(rad * f * 10) / 10; q[4] = kind;
+}
+function hitTree(x, y) {
+  const h = H(); let best = null, bd = Infinity;
+  for (const q of h.trees) { const d = Math.hypot(q[0] - x, q[1] - y); if (d < Math.max(q[3] * 0.9, 6 / B.view.s) && d < bd) { bd = d; best = q; } }
+  return best;
+}
+$("bld-tdel").onclick = () => {
+  if (!B.tsel) return;
+  pushUndo(snapHole(E()));
+  const h = H(); h.trees = h.trees.filter(q => q !== B.tsel); h.indexTrees();
+  B.tsel = null; touch(); showSel(); draw();
+};
+function scaleTree(f) {
+  if (!B.tsel) return;
+  pushUndo(snapHole(E()));
+  B.tsel[2] = Math.round(Math.max(0.8, Math.min(40, B.tsel[2] * f)) * 10) / 10;
+  B.tsel[3] = Math.round(Math.max(0.6, Math.min(9, B.tsel[3] * f)) * 10) / 10;
+  H().indexTrees(); touch(); showSel(); draw();
+}
+$("bld-tsmaller").onclick = () => scaleTree(0.85);
+$("bld-tbigger").onclick = () => scaleTree(1 / 0.85);
+$("bld-psize").onchange = () => {
+  if (!B.tsel) return;
+  pushUndo(snapHole(E()));
+  const [th, rad] = PLANT_SIZES[B.tsel[4]][+$("bld-psize").value];
+  B.tsel[2] = th; B.tsel[3] = rad; H().indexTrees(); touch(); showSel(); draw();
+};
+
+// ------------------------------------------------------------ buildings, chairs and umbrellas
+// Scenery lives in hole.spec.scenery as sites ({ name, z, clear, patches, buildings, props });
+// a new building or prop gets a site of its own.  Nothing here affects play.
+const WALLS = [[214, 204, 182], [236, 234, 226], [196, 196, 190], [170, 176, 178], [150, 84, 66], [178, 120, 90], [120, 132, 140], [92, 110, 92]];
+const ROOFS = [[96, 103, 109], [70, 74, 80], [52, 54, 58], [112, 92, 76], [131, 129, 130], [70, 90, 70], [120, 60, 50], [236, 236, 232]];
+const PRESETS = {
+  house:    { label: "House",          w: 14, d: 11, b: { name: "house", eave: 3.4, roof: "hip", ridge: 2.6, storeys: 1, texture: "siding", wall: WALLS[0], roofColor: ROOFS[0] } },
+  house2:   { label: "2-storey house", w: 15, d: 12, b: { name: "house", eave: 6.4, roof: "gable", ridge: 3.2, storeys: 2, texture: "siding", wall: WALLS[1], roofColor: ROOFS[1] } },
+  bighouse: { label: "Big house",      w: 24, d: 16, b: { name: "house", eave: 6.6, roof: "hip", ridge: 3.8, storeys: 2, texture: "brick", wall: WALLS[4], roofColor: ROOFS[2] } },
+  shed:     { label: "Shed / garage",  w: 7, d: 6, b: { name: "shed", eave: 2.7, roof: "gable", ridge: 1.4, storeys: 1, texture: "siding", wall: WALLS[5], roofColor: ROOFS[3] } },
+  halfway:  { label: "Halfway house",  w: 9, d: 7, b: { name: "halfway house", eave: 3.2, roof: "hip", ridge: 2, storeys: 1, texture: "siding", wall: WALLS[1], roofColor: ROOFS[5] } },
+  pavilion: { label: "Pavilion",       w: 8, d: 8, b: { name: "pavilion", eave: 3, roof: "hip", ridge: 2, open: true, post: 0.35, wall: WALLS[1], roofColor: ROOFS[1], postColor: [238, 238, 232] } },
+  chairs:   { label: "Chairs",   prop: { type: "chairs", n: 4, gap: 1.3, color: [244, 244, 240] } },
+  umbrella: { label: "Umbrella", prop: { type: "umbrella", r: 1.4, h: 2.5, color: [44, 70, 54] } },
+};
+B.preset = "house"; B.placeAngle = 0;
+$("bld-presets").innerHTML = Object.entries(PRESETS).map(([k, p]) => `<button data-preset="${k}" class="btn">${p.label}</button>`).join("");
+for (const b of $("bld-presets").querySelectorAll("[data-preset]")) b.onclick = () => { B.preset = b.dataset.preset; setTool("bplace"); showPreset(); };
+function showPreset() { for (const b of $("bld-presets").querySelectorAll("[data-preset]")) b.classList.toggle("on", b.dataset.preset === B.preset); }
+showPreset();
+const rgb = (c) => `rgb(${c[0]},${c[1]},${c[2]})`;
+const swatches = (id, list, apply) => {
+  $(id).innerHTML = list.map((c, i) => `<button data-c="${i}" style="background:${rgb(c)}" title="${c.join(", ")}"></button>`).join("");
+  for (const b of $(id).querySelectorAll("[data-c]")) b.onclick = () => apply(list[+b.dataset.c]);
+};
+function groundZ(x, y) {   // ground height there, or at the nearest point of the hole when it's outside
+  const h = H();
+  return h.heightAt(Math.max(0.3, Math.min(h.W - 0.3, x)), Math.max(0.3, Math.min(h.L - 0.3, y)));
+}
+function structCentre(s) {
+  if (s.b) { const p = s.b.poly; return [p.reduce((a, q) => a + q[0], 0) / p.length, p.reduce((a, q) => a + q[1], 0) / p.length]; }
+  return s.p.at.slice();
+}
+function structName(s) {
+  if (s.p) return s.p.type === "chairs" ? `${s.p.n || 4} Adirondack chair${(s.p.n || 4) > 1 ? "s" : ""}` : "Patio umbrella";
+  const n = s.b.name || "building", nm = n.charAt(0).toUpperCase() + n.slice(1);
+  return s.b.open ? nm : `${nm} (${s.b.storeys || 1} storey${(s.b.storeys || 1) > 1 ? "s" : ""}, ${s.b.roof || "flat"} roof)`;
+}
+function allStructures() {
+  const out = [];
+  for (const site of H().spec.scenery || []) {
+    for (const b of site.buildings || []) out.push({ site, b });
+    for (const p of site.props || []) out.push({ site, p });
+  }
+  return out;
+}
+function hitStructure(x, y) {
+  let best = null, bd = Infinity;
+  for (const s of allStructures()) {
+    if (s.b) { if (pointInPoly(x, y, s.b.poly)) { const c = structCentre(s), d = Math.hypot(c[0] - x, c[1] - y); if (d < bd) { bd = d; best = s; } } }
+    else { const d = Math.hypot(s.p.at[0] - x, s.p.at[1] - y); if (d < Math.max(2.2, 8 / B.view.s) && d < bd) { bd = d; best = s; } }
+  }
+  return best;
+}
+function siteBox(site) {   // the clearing round a site: everything in it plus a margin
+  const pts = [];
+  for (const b of site.buildings || []) pts.push(...b.poly);
+  for (const p of site.patches || []) if (p.poly) pts.push(...p.poly);
+  for (const p of site.props || []) pts.push(p.at);
+  if (!pts.length) return site.clear;
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), m = 4;
+  const r = (v) => Math.round(v * 10) / 10;
+  return [r(Math.min(...xs) - m), r(Math.min(...ys) - m), r(Math.max(...xs) + m), r(Math.max(...ys) + m)];
+}
+function clearTreesUnder(s) {   // trees standing inside a new or moved building go
+  if (!s.b) return;
+  clearTreesIn(q => q[4] !== AZALEA ? pointInPoly(q[0], q[1], s.b.poly) || s.b.poly.some(p => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1.5) : false);
+}
+function settleStructure(s) {   // after a move: the site's clearing, and its ground level when it stands alone
+  if (!s) return;
+  const n = (s.site.buildings || []).length + (s.site.props || []).length;
+  const [cx, cy] = structCentre(s), z = Math.round(groundZ(cx, cy) * 100) / 100;
+  if (s.p) s.p.z = z;
+  if (n === 1 && !(s.site.patches || []).length) s.site.z = z;
+  s.site.clear = siteBox(s.site);
+  clearTreesUnder(s);
+  E().scen = true;
+}
+function placeStructure(x, y) {
+  const P = PRESETS[B.preset], h = H(), a = (B.placeAngle || 0) * Math.PI / 180, r = (v) => Math.round(v * 100) / 100;
+  pushUndo(snapHole(E()));
+  const site = { name: P.label.toLowerCase(), z: r(groundZ(x, y)), clear: [0, 0, 0, 0], patches: [] };
+  let s;
+  if (P.b) {
+    const hw = P.w / 2, hd = P.d / 2, c = Math.cos(a), sn = Math.sin(a);
+    const poly = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([u, v]) => [r(x + u * c - v * sn), r(y + u * sn + v * c)]);
+    site.buildings = [{ ...JSON.parse(JSON.stringify(P.b)), poly }];
+    s = { site, b: site.buildings[0] };
+  } else {
+    site.buildings = [];
+    site.props = [{ ...JSON.parse(JSON.stringify(P.prop)), at: [r(x), r(y)], z: site.z, face: [r(-Math.sin(a) * 5), r(Math.cos(a) * 5)] }];
+    s = { site, p: site.props[0] };
+  }
+  (h.spec.scenery ||= []).push(site);
+  settleStructure(s);
+  touch(); E().scen = true;
+  B.bsel = s; setTool("bselect"); B.bsel = s; showSel(); draw();
+  msg(`Placed: ${structName(s)}. Drag it to move it; use the buttons to turn it or change it.`);
+}
+function moveStructure(s, dx, dy) {
+  const r = (v) => Math.round(v * 100) / 100;
+  if (s.b) s.b.poly = s.b.poly.map(p => [r(p[0] + dx), r(p[1] + dy)]);
+  else s.p.at = [r(s.p.at[0] + dx), r(s.p.at[1] + dy)];
+}
+function editSel(f) {   // one change to the selected structure, with undo
+  if (!B.bsel) return;
+  pushUndo(snapHole(E()));
+  f(B.bsel);
+  settleStructure(B.bsel); touch(); showSel(); draw();
+}
+function turnSel(deg) {
+  editSel(s => {
+    const a = deg * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a), [cx, cy] = structCentre(s), r = (v) => Math.round(v * 100) / 100;
+    if (s.b) s.b.poly = s.b.poly.map(([x, y]) => [r(cx + (x - cx) * c - (y - cy) * sn), r(cy + (x - cx) * sn + (y - cy) * c)]);
+    else s.p.face = [r(s.p.face[0] * c - s.p.face[1] * sn), r(s.p.face[0] * sn + s.p.face[1] * c)];
+  });
+}
+function scaleSel(f) {
+  editSel(s => {
+    const [cx, cy] = structCentre(s), r = (v) => Math.round(v * 100) / 100;
+    if (s.b) s.b.poly = s.b.poly.map(([x, y]) => [r(cx + (x - cx) * f), r(cy + (y - cy) * f)]);
+    else if (s.p.type === "umbrella") s.p.r = r(Math.max(0.6, Math.min(4, (s.p.r || 1.4) * f)));
+    else s.p.gap = r(Math.max(0.9, Math.min(3, (s.p.gap || 1.3) * f)));
+  });
+}
+$("bld-brl").onclick = () => turnSel(15);
+$("bld-brr").onclick = () => turnSel(-15);
+$("bld-bsm").onclick = () => scaleSel(0.9);
+$("bld-bbg").onclick = () => scaleSel(1 / 0.9);
+$("bld-bstoreys").onchange = () => editSel(s => { if (!s.b) return; const n = +$("bld-bstoreys").value; s.b.storeys = n; s.b.eave = Math.round((0.3 + 3.1 * n) * 100) / 100; });
+$("bld-broof").onchange = () => editSel(s => { if (!s.b) return; s.b.roof = $("bld-broof").value; if (s.b.roof !== "flat" && !s.b.ridge) s.b.ridge = 2.6; if (s.b.roof === "gable" && s.b.poly.length !== 4) s.b.roof = "hip"; });
+$("bld-btex").onchange = () => editSel(s => { if (s.b) s.b.texture = $("bld-btex").value; });
+$("bld-bn").onchange = () => editSel(s => { if (s.p) s.p.n = +$("bld-bn").value; });
+swatches("#bld-bwall".slice(1), WALLS, (c) => editSel(s => { if (s.b) { s.b.wall = c.slice(); if (s.b.open) s.b.postColor = c.slice(); } else s.p.color = c.slice(); }));
+swatches("#bld-broofc".slice(1), ROOFS, (c) => editSel(s => { if (s.b) s.b.roofColor = c.slice(); else s.p.color = c.slice(); }));
+$("bld-bdel").onclick = () => {
+  const s = B.bsel; if (!s) return;
+  pushUndo(snapHole(E()));
+  if (s.b) s.site.buildings = s.site.buildings.filter(b => b !== s.b); else s.site.props = s.site.props.filter(p => p !== s.p);
+  const h = H();
+  if (!(s.site.buildings || []).length && !(s.site.props || []).length && !(s.site.patches || []).length) h.spec.scenery = h.spec.scenery.filter(x => x !== s.site);
+  else s.site.clear = siteBox(s.site);
+  B.bsel = null; touch(); E().scen = true; showSel(); draw();
+  msg("Deleted.");
+};
+function showSel() {
+  const t = B.tsel, s = B.bsel;
+  $("bld-tsel").classList.toggle("hidden", !t);
+  if (t) $("bld-tseltext").innerHTML = `<b>${PLANT_NAMES[t[4]]}</b>, ${Math.round(t[2] * FT)} ft tall, ${Math.round(t[3] * 2 * FT)} ft across. Click a tree type above to change it.`;
+  $("bld-bsel").classList.toggle("hidden", !s);
+  if (!s) return;
+  $("bld-bseltext").innerHTML = `<b>${esc(structName(s))}</b>`;
+  $("bld-bhouse").classList.toggle("hidden", !s.b || !!s.b.open);
+  $("bld-bchairs").classList.toggle("hidden", !(s.p && s.p.type === "chairs"));
+  if (s.b) { $("bld-bstoreys").value = String(Math.min(3, s.b.storeys || 1)); $("bld-broof").value = ["hip", "gable", "flat"].includes(s.b.roof) ? s.b.roof : "flat"; $("bld-btex").value = s.b.texture === "siding" ? "siding" : "brick"; }
+  if (s.p && s.p.type === "chairs") $("bld-bn").value = String(Math.min(6, s.p.n || 4));
+}
+function drawStructures(g) {
+  const list = allStructures();
+  if (!list.length) return;
+  for (const s of list) {
+    const sel = B.bsel && (B.bsel.b ? B.bsel.b === s.b : B.bsel.p === s.p);
+    if (s.b) {
+      g.beginPath(); s.b.poly.forEach((p, i) => { const [px, py] = toPx(...p); i ? g.lineTo(px, py) : g.moveTo(px, py); }); g.closePath();
+      g.fillStyle = s.b.open ? "rgba(238,238,232,.35)" : rgb(s.b.roofColor || [120, 120, 120]); g.globalAlpha = B.mode === "elev" ? 0.6 : 0.95; g.fill(); g.globalAlpha = 1;
+      g.strokeStyle = sel ? "#F2C14E" : rgb(s.b.wall || [230, 230, 230]); g.lineWidth = sel ? 3 : 1.5; g.stroke();
+    } else {
+      const [px, py] = toPx(...s.p.at), r = Math.max(4, (s.p.type === "umbrella" ? (s.p.r || 1.4) : 1.2 * (s.p.n || 4) * 0.5) * B.view.s);
+      g.fillStyle = rgb(s.p.color || [244, 244, 240]); g.beginPath(); g.arc(px, py, r, 0, 7); g.fill();
+      g.strokeStyle = sel ? "#F2C14E" : "rgba(0,0,0,.6)"; g.lineWidth = sel ? 3 : 1; g.stroke();
+    }
+  }
+}
+
+// ------------------------------------------------------------ download the saved course
+$("bld-download").onclick = async () => {
+  if (B.dirty && !confirm("You have unsaved changes; the download is the course as last saved. Download anyway?")) return;
+  try {
+    const v = B.info && B.info.v, r = await fetch(`/courses/${encodeURIComponent(B.file)}${v ? `?v=${v}` : ""}`, { cache: "no-store" });
+    const blob = new Blob([await r.text()], { type: "application/json" }), a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = B.file; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    msg(`Downloaded ${B.file}.`);
+  } catch (e) { msg("Couldn't download: " + e.message); }
+};
+
 // hooks for the automated tests
-window.__bldView = () => B.view;
+window.__bldView = () => ({ ...B.view, cw: $("bld-map").width });
+window.__bldTrees = () => H().trees.map(t => t.slice());
+window.__bldScen = () => JSON.parse(JSON.stringify(H().spec.scenery || []));
 window.__bldH = (x, y) => H().heightAt(x, y);
 window.__bldT = (x, y) => H().terrainAt(x, y);
 window.__bldHole = () => { const h = H(); return { n: B.cur + 1, W: h.W, L: h.L, green: (h.spec.green && h.spec.green.center) || h.pins[0],

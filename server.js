@@ -132,7 +132,7 @@ function cleanGrid(g, W, L) {
     tb = zlib.inflateSync(Buffer.from(String(g.terrain_u8_z || ""), "base64"), { maxOutputLength: rows * cols + 16 });
   } catch { return null; }
   if (hb.length !== rows * cols * 2 || tb.length !== rows * cols) return null;
-  for (let i = 0; i < tb.length; i++) if (tb[i] > 7) return null;
+  for (let i = 0; i < tb.length; i++) if (tb[i] > 8) return null;   // 8 is cart path
   const lo = Number(g.height_range && g.height_range[0]), hi = Number(g.height_range && g.height_range[1]);
   if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo || lo < -500 || hi > 3000 || hi - lo > 400) return null;
   return { terrain: tb, height_u16_z: String(g.height_u16_z), terrain_u8_z: String(g.terrain_u8_z), height_range: [lo, hi] };
@@ -151,6 +151,36 @@ function greenFromTerrain(ter, W, L, pin) {
   if (!n) return { center: pin.slice(), rx: 12, ry: 12, angle: 0 };
   const r1d = (v) => Math.round(v * 10) / 10;
   return { center: [r1d(sx / n), r1d(sy / n)], rx: r1d(Math.max(5, (x1 - x0) / 2)), ry: r1d(Math.max(5, (y1 - y0) / 2)), angle: 0 };
+}
+// A hole's scenery (houses, the clubhouse, chairs...) as the builder sends it: plain JSON of
+// numbers, short strings, booleans, arrays and objects only, every site with a ground level,
+// a clearing and its buildings' outlines.  Returns null if it isn't usable.
+function cleanScenery(list) {
+  if (!Array.isArray(list) || list.length > 600) return null;
+  let budget = 400000;
+  const clean = (v, depth) => {
+    if (--budget < 0 || depth > 7) throw new Error("too big");
+    if (typeof v === "number") { if (!Number.isFinite(v)) throw new Error("bad number"); return Math.round(Math.max(-5000, Math.min(5000, v)) * 1000) / 1000; }
+    if (typeof v === "string") return v.slice(0, 60);
+    if (typeof v === "boolean") return v;
+    if (Array.isArray(v)) { if (v.length > 4000) throw new Error("too long"); return v.map(x => clean(x, depth + 1)); }
+    if (v && typeof v === "object") {
+      const o = {};
+      for (const [k, x] of Object.entries(v).slice(0, 40)) if (/^[A-Za-z_][A-Za-z0-9_]{0,23}$/.test(k) && k !== "__proto__") o[k] = clean(x, depth + 1);
+      return o;
+    }
+    return null;
+  };
+  const isPoly = (p) => Array.isArray(p) && p.length >= 3 && p.length <= 64 && p.every(q => Array.isArray(q) && q.length >= 2 && typeof q[0] === "number" && typeof q[1] === "number");
+  try {
+    const out = list.map(s => clean(s, 0)).filter(s => s && typeof s === "object" && typeof s.z === "number" && Array.isArray(s.clear) && s.clear.length === 4);
+    for (const s of out) {
+      s.buildings = (s.buildings || []).filter(b => b && isPoly(b.poly) && typeof b.eave === "number");
+      s.patches = (s.patches || []).filter(p => p && isPoly(p.poly));
+      if (s.props) s.props = s.props.filter(p => p && Array.isArray(p.at) && typeof p.z === "number");
+    }
+    return out;
+  } catch { return null; }
 }
 // Builds the edited course.  edits.holes is the course's full hole list in playing order;
 // each entry is an existing hole ({src: its index}) with any changes, or a new hole
@@ -189,9 +219,14 @@ function applyEdits(spec, edits) {
       h.extra_trees = e.trees.slice(0, 15000).map(t => {
         const q = pt(t, W, L);
         if (!q) return null;
-        return [q[0], q[1], Math.round((num(t[2], 0.5, 40) ?? 18) * 10) / 10, Math.round((num(t[3], 0.5, 9) ?? 3) * 10) / 10, [0, 1, 2, 3, 4, 5].includes(t[4]) ? t[4] : 0];
+        return [q[0], q[1], Math.round((num(t[2], 0.5, 40) ?? 18) * 10) / 10, Math.round((num(t[3], 0.5, 9) ?? 3) * 10) / 10, Number.isInteger(t[4]) && t[4] >= 0 && t[4] <= 8 ? t[4] : 0];
       }).filter(Boolean);
       h.trees = { ...(h.trees || {}), random: false };   // every tree is now listed, so none are grown
+    }
+    if (e.scenery !== undefined) {
+      const sc = cleanScenery(e.scenery);
+      if (!sc) throw new Error(`Hole ${holes.length + 1}'s buildings didn't come through. Try saving again.`);
+      h.scenery = sc;
     }
     if (e.grid) {
       const g = cleanGrid(e.grid, W, L);
