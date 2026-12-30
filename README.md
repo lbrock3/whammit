@@ -222,6 +222,10 @@ Make an **eagle or better** and you earn the **Double Devastator** instead: the 
 
 Power is a share of that distance, so 50% with the mid putter rolls about 25 feet on flat ground. On the green the game picks the shortest putter that comfortably reaches; use **+ / −** (or ↑/↓) to switch. The gauge shows which one you have, for example "Mid · 50 ft". Uphill putts need more and downhill putts less, so read the grid and the slope arrow.
 
+### Difficulty is the host's
+
+A game plays at one difficulty for everyone: the host's, chosen on the title screen when they create the game. Everyone who joins plays it, whatever they picked. The host can change it in the lobby (**Difficulty**, *everyone plays it*), which changes every player's; the other players see it in the lobby's settings line. Tournament rounds keep the tournament's rule: a fixed difficulty for all, or, when the tournament lets each player pick, each player's own.
+
 ### Removing a player
 
 The host can take a player out: in the lobby with the **Remove** button beside their name, or during the round from **Menu > Remove a player...** (with a confirm). Mid-round the others carry on: the players are renumbered, whose turn it is and the honor order follow, and the last shot can no longer be taken back with a mulligan. A removed player's score goes with them; in a tournament round they're marked withdrawn. When nobody is left on that device, it goes back to the title screen with "The host removed you from that game", and its seat can't be rejoined or resumed. Each name on a shared device can be removed on its own. The host can't remove their own last player (that's what Leave is for), and nobody else can remove anyone.

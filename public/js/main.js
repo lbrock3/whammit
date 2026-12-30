@@ -297,6 +297,7 @@ $("lobby-firm").onchange = sendSettings;
 $("lobby-mull").onchange = sendSettings;
 $("lobby-scoring").innerHTML = Object.entries(SCORING).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
 $("lobby-scoring").onchange = sendSettings;
+$("lobby-diff").onchange = () => { if (S.socket) S.socket.emit("difficulty", $("lobby-diff").value); };
 $("lobby-tapins").innerHTML = Object.entries(TAP_INS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
 $("lobby-tapins").onchange = sendSettings;
 $("lobby-tees").onchange = sendSettings;
@@ -461,7 +462,7 @@ function showLobby(info) {
   const canSet = S.isHost && !tour;
   $("lobby-settings-wrap").classList.toggle("hidden", !canSet);
   $("lobby-course-wrap").classList.toggle("hidden", !canSet);
-  if (canSet) { $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-firm").value = conds.firmness; $("lobby-mull").value = conds.mulligans; $("lobby-scoring").value = conds.scoring; $("lobby-tapins").value = conds.tapins; $("lobby-holes").value = conds.holes; fillTees(info.courseFile, conds.tees); $("lobby-leon").value = conds.leon; }
+  if (canSet) { $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-firm").value = conds.firmness; $("lobby-mull").value = conds.mulligans; $("lobby-scoring").value = conds.scoring; $("lobby-tapins").value = conds.tapins; $("lobby-diff").value = info.difficulty || "normal"; $("lobby-holes").value = conds.holes; fillTees(info.courseFile, conds.tees); $("lobby-leon").value = conds.leon; }
   if (canSet) drawPick(conds, info.courseFile); else $("lobby-pick").classList.add("hidden");
   const ps = info.players, nP = ps.length;
   const matchNote = conds.scoring !== "match" || tour ? "" :
@@ -469,7 +470,7 @@ function showLobby(info) {
     nP === 4 ? `Four-ball match play: ${ps[0].name} & ${ps[1].name} v ${ps[2].name} & ${ps[3].name} (each side's better ball counts). The round ends when the match is decided.` :
     nP < 2 ? "Match play needs at least two players." : "Match play: everyone plays a match against everyone else, a point for each match won.";
   $("lobby-course-name").textContent = canSet ? [matchNote, conds.mulligans !== "off" ? "Rounds with mulligans are just for fun. For an official card, play a tournament round." : ""].filter(Boolean).join(" ")
-    : `Course: ${info.courseName} \u00B7 ${describeSettings(conds)}${matchNote ? ". " + matchNote : ""}`;
+    : `Course: ${info.courseName} \u00B7 ${describeSettings(conds)}${info.eachPicks ? "" : ` \u00B7 ${(DIFF[info.difficulty] || DIFF.normal).label} difficulty for everyone`}${matchNote ? ". " + matchNote : ""}`;
   $("lobby-tour").classList.toggle("hidden", !tour);
   if (tour) $("lobby-tour").textContent = `Official round in ${tour.name} (${tour.code}). The tournament host set the course and conditions, and every card goes on the leaderboard as you play. Friends can join this round with the game code above.`;
   if (S.isHost) $("lobby-course").value = info.courseFile;

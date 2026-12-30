@@ -47,7 +47,7 @@
         <label>Course
           <select id="course"></select>
         </label>
-        <label>Difficulty <small>(how much a mistimed third click hooks or slices)</small>
+        <label>Difficulty <small>(how much a mistimed third click hooks or slices; in a game you host, everyone who joins plays yours)</small>
           <select id="difficulty">
             <option value="wuss">Wuss - forgiving, small hooks and slices</option>
             <option value="normal" selected>Normal</option>
@@ -378,6 +378,13 @@
           </label>
           <label>Mulligans
             <select id="lobby-mull"></select>
+          </label>
+          <label>Difficulty <small>(everyone plays it)</small>
+            <select id="lobby-diff">
+              <option value="wuss">Wuss</option>
+              <option value="normal">Normal</option>
+              <option value="bigdawwg">Big Dawwg</option>
+            </select>
           </label>
           <label>Scoring
             <select id="lobby-scoring"></select>

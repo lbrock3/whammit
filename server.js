@@ -444,8 +444,18 @@ function newCode() {
 }
 const normCode = (c) => String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^([A-Z]+)(\d+)$/, "$1-$2");
 
+// The game's difficulty: the host's, for everyone (a tournament that fixes one uses that;
+// one that lets each player pick, "any", leaves each player's own)
+function roomDifficulty(room) {
+  if (room.difficulty) return room.difficulty;
+  const hp = room.game.players.find(p => p.client === room.host);
+  return (hp && hp.difficulty) || "normal";
+}
+const eachPicks = (room) => { const t = room.tournament && TOURS.get(room.tournament); return !!(t && t.difficulty === "any"); };
+
 function roomInfo(room) {
   return { code: room.code, host: room.host, courseFile: room.courseFile, settings: room.settings,
+           difficulty: roomDifficulty(room), eachPicks: eachPicks(room),
            tournament: tourInfo(room),
            courseName: (COURSES.find(c => c.file === room.courseFile) || {}).name || "",
            players: room.game.players.map(p => ({ id: p.id, name: p.name, client: p.client, connected: p.connected,
@@ -543,7 +553,8 @@ io.on("connection", (socket) => {
     const clientId = crypto.randomUUID(), token = crypto.randomUUID();
     const room = { code, game: new Game(), clients: new Map(), host: clientId, chat: [], voice: new Map(),
                    courseFile: safeCourse(course) || (COURSES.find(c => !c.hidden) || COURSES[0] || {}).file, emptySince: null,
-                   settings: cleanSettings(settings || DEFAULT_SETTINGS), tournament: tour ? tour.code : null };
+                   settings: cleanSettings(settings || DEFAULT_SETTINGS), tournament: tour ? tour.code : null,
+                   difficulty: ["wuss", "normal", "bigdawwg"].includes(difficulty) ? difficulty : "normal" };
     if (tour) room.game.condSeed = tour.seed;
     rooms.set(code, room);
     room.clients.set(clientId, { token, socketId: null, connected: true });
@@ -564,6 +575,7 @@ io.on("connection", (socket) => {
     if (!room.host || !room.clients.has(room.host) || !room.clients.get(room.host).connected) room.host = clientId;
     const tj = room.tournament && TOURS.get(room.tournament);
     if (tj && tj.difficulty && tj.difficulty !== "any") difficulty = tj.difficulty;
+    else if (!eachPicks(room)) difficulty = roomDifficulty(room);   // everyone plays the host's difficulty
     room.game.addPlayers(clientId, cleanNames(names), difficulty);
     attach(socket, room, clientId);
     ack({ ok: true, code: room.code, clientId, token, players: mine(room, clientId), host: room.host === clientId });
@@ -591,6 +603,16 @@ io.on("connection", (socket) => {
     const room = getRoom();
     if (!room || room.host !== socket.data.client || room.game.phase !== "lobby" || room.tournament) return;
     room.settings = cleanSettings({ ...room.settings, ...s });
+    broadcastLobby(room);
+  });
+
+  // host only, in the lobby: the difficulty for everyone (not in a tournament, which sets its own)
+  socket.on("difficulty", (d) => {
+    const room = getRoom();
+    if (!room || room.host !== socket.data.client || room.game.phase !== "lobby" || room.tournament) return;
+    if (!["wuss", "normal", "bigdawwg"].includes(d)) return;
+    room.difficulty = d;
+    for (const p of room.game.players) p.difficulty = d;
     broadcastLobby(room);
   });
 
