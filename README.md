@@ -222,6 +222,12 @@ Make an **eagle or better** and you earn the **Double Devastator** instead: the 
 
 Power is a share of that distance, so 50% with the mid putter rolls about 25 feet on flat ground. On the green the game picks the shortest putter that comfortably reaches; use **+ / −** (or ↑/↓) to switch. The gauge shows which one you have, for example "Mid · 50 ft". Uphill putts need more and downhill putts less, so read the grid and the slope arrow.
 
+### Hole map close-up and target distance
+
+On an approach, with the ball within 260 yds of the pin, the hole map closes in on the ball and the green (a box round both, at least 70 yds tall) instead of showing the whole hole. Clicking or dragging on it still aims at that exact spot. The view holds while the ball is in the air and changes when the next player's turn comes; tee shots and long holes show the whole hole as before.
+
+Moving the yellow target (clicking the view or the map, the arrow keys, Q / E, F) shows its distance on it, with what that leaves to the pin ("152 yds · 38 to pin"). The label stays while you drag on the map and fades a couple of seconds after the target stops.
+
 ### Difficulty is the host's
 
 A game plays at one difficulty for everyone: the host's, chosen on the title screen when they create the game. Everyone who joins plays it, whatever they picked. The host can change it in the lobby (**Difficulty**, *everyone plays it*), which changes every player's; the other players see it in the lobby's settings line. Tournament rounds keep the tournament's rule: a fixed difficulty for all, or, when the tournament lets each player pick, each player's own.

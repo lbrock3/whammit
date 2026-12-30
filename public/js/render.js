@@ -373,28 +373,36 @@ export function contourColor(inch) {
 }
 
 // Top-down hole map (green at the top) as a canvas.
-export function renderOverhead(hole, maxW, maxH) {
-  const scale = Math.min(maxW / hole.W, maxH / hole.L);
-  const w = Math.max(1, Math.round(hole.W * scale)), h = Math.max(1, Math.round(hole.L * scale));
-  const src = document.createElement("canvas");
-  src.width = hole.cols; src.height = hole.rows;
-  const sctx = src.getContext("2d");
-  const img = sctx.createImageData(hole.cols, hole.rows);
-  for (let r = 0; r < hole.rows; r++) for (let c = 0; c < hole.cols; c++) {
-    const i = (r * hole.cols + c) * 3, q = ((hole.rows - 1 - r) * hole.cols + c) * 4;
-    img.data[q] = hole.colors[i]; img.data[q + 1] = hole.colors[i + 1]; img.data[q + 2] = hole.colors[i + 2]; img.data[q + 3] = 255;
+// The top view of a hole, at most maxW x maxH px.  With view = { x0, y0, x1, y1 } (yards) it shows
+// just that part of the hole, at that box's shape (the approach-shot close-up of the green).
+export function renderOverhead(hole, maxW, maxH, view = null) {
+  const V = view || { x0: 0, y0: 0, x1: hole.W, y1: hole.L }, vw = V.x1 - V.x0, vh = V.y1 - V.y0;
+  const scale = Math.min(maxW / vw, maxH / vh);
+  const w = Math.max(1, Math.round(vw * scale)), h = Math.max(1, Math.round(vh * scale));
+  let src = hole._overheadSrc;   // the hole's surface at full resolution, made once
+  if (!src) {
+    src = hole._overheadSrc = document.createElement("canvas");
+    src.width = hole.cols; src.height = hole.rows;
+    const sctx = src.getContext("2d");
+    const img = sctx.createImageData(hole.cols, hole.rows);
+    for (let r = 0; r < hole.rows; r++) for (let c = 0; c < hole.cols; c++) {
+      const i = (r * hole.cols + c) * 3, q = ((hole.rows - 1 - r) * hole.cols + c) * 4;
+      img.data[q] = hole.colors[i]; img.data[q + 1] = hole.colors[i + 1]; img.data[q + 2] = hole.colors[i + 2]; img.data[q + 3] = 255;
+    }
+    sctx.putImageData(img, 0, 0);
   }
-  sctx.putImageData(img, 0, 0);
   const out = document.createElement("canvas");
   out.width = w; out.height = h;
   const ctx = out.getContext("2d");
+  ctx.fillStyle = "rgb(30,62,28)"; ctx.fillRect(0, 0, w, h);   // beyond the hole's edge: woods
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(src, 0, 0, w, h);
-  const toPx = (x, y) => [x * scale, h - y * scale];
+  const k = hole.cols / hole.W;   // source px per yard
+  ctx.drawImage(src, V.x0 * k, (hole.L - V.y1) * k, vw * k, vh * k, 0, 0, w, h);
+  const toPx = (x, y) => [(x - V.x0) * scale, h - (y - V.y0) * scale];
   for (const [x, y, , rad, kind] of hole.trees) {
     const [cx, cy] = toPx(x, y);
     ctx.fillStyle = kind === PINE ? "rgb(22,58,24)" : kind === OAK ? "rgb(40,80,30)" : kind === AZALEA ? "rgb(214,60,150)" : kind === SPRUCE ? "rgb(30,66,56)" : kind === MAPLE ? "rgb(52,94,32)" : kind === JMAPLE ? "rgb(150,40,30)" : kind === NPINE ? "rgb(28,62,40)" : "rgb(200,120,160)";
     ctx.beginPath(); ctx.arc(cx, cy, Math.max(1, rad * scale * 0.9), 0, Math.PI * 2); ctx.fill();
   }
-  return { canvas: out, toPx, scale, h };
+  return { canvas: out, toPx, scale, h, x0: V.x0, y0: V.y0 };
 }

@@ -873,6 +873,7 @@ function checkAimInView(force = false) {
 }
 
 function sendAim() {
+  S.aimMovedAt = performance.now();
   if (S.socket && S.state && S.state.turn !== null)
     S.socket.emit("aim", { pid: S.state.turn, yaw: S.aimYaw, club: S.club, dist: S.aimDist });
 }
@@ -1052,12 +1053,13 @@ canvas.addEventListener("pointerdown", (e) => {
 // Click or drag on the top view: aim at that exact spot (Links 2001 style).
 function aimFromMap(x, y, dragging = false) {
   const o = getOverhead(), mr = mapRect();
-  const wx = (x - mr.x) / o.scale, wy = (o.h - (y - mr.y)) / o.scale;
+  const wx = o.x0 + (x - mr.x) / o.scale, wy = o.y0 + (o.h - (y - mr.y)) / o.scale;
   const [bx, by] = S.state.players[S.state.turn].ball;
   const dist = Math.hypot(wx - bx, wy - by);
   if (dist < 0.5) return;
   S.aimYaw = Math.atan2(wx - bx, wy - by);
   S.aimDist = Math.min(dist, clubMax());
+  S.aimMovedAt = performance.now();
   if (!dragging) checkAimInView();
   const now = performance.now();
   if (now - lastAimSent > 90) { lastAimSent = now; sendAim(); }
@@ -1338,10 +1340,31 @@ function drawKeys() {
 }
 
 // ---- top right: hole map (click it to aim)
+// On an approach (the ball within APPROACH yds of the pin) the map closes in on the ball and the
+// green: a box round both, at the map's shape, at least 70 yds tall.  The view stays put while a
+// shot is in the air, and changes when the next player's turn comes.
+const APPROACH = 260;
+function mapView() {
+  const st = S.state, h = S.hole;
+  if (!st || st.turn === null || !h) return null;
+  const [bx, by] = st.players[st.turn].ball, [px, py] = h.pin;
+  if (Math.hypot(px - bx, py - by) > APPROACH) return null;
+  const [mw, mh] = S.bigMap ? [200, 264] : [72, 156], ratio = mw / mh, m = 14;
+  let x0 = Math.min(bx, px) - m, x1 = Math.max(bx, px) + m, y0 = Math.min(by, py) - m, y1 = Math.max(by, py) + m + 8;
+  let vh = Math.max(70, y1 - y0, (x1 - x0) / ratio), vw = vh * ratio;
+  if (vh >= h.L * 0.9) return null;   // close to the whole hole anyway
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  x0 = cx - vw / 2; y0 = cy - vh / 2;
+  y0 = Math.max(0, Math.min(y0, h.L - vh));                       // keep it on the hole where it fits
+  if (vw <= h.W) x0 = Math.max(0, Math.min(x0, h.W - vw));
+  const r = (v) => Math.round(v);
+  return { x0: r(x0), y0: r(y0), x1: r(x0) + r(vw), y1: r(y0) + r(vh) };
+}
 function getOverhead() {
-  const key = S.bigMap ? "big" : "small";
+  if (S.overhead && S.anim) return S.overhead;   // no jumping about mid-flight
+  const v = mapView(), key = (S.bigMap ? "big" : "small") + (v ? `|${v.x0},${v.y0},${v.x1},${v.y1}` : "");
   if (!S.overhead || S.overhead.key !== key) {
-    S.overhead = S.bigMap ? renderOverhead(S.hole, 200, 264) : renderOverhead(S.hole, 72, 156);
+    S.overhead = S.bigMap ? renderOverhead(S.hole, 200, 264, v) : renderOverhead(S.hole, 72, 156, v);
     S.overhead.key = key;
   }
   return S.overhead;
@@ -1932,6 +1955,18 @@ function drawAimMarker() {
   ctx.moveTo(x, y - 13); ctx.lineTo(x, y - 8); ctx.moveTo(x, y + 8); ctx.lineTo(x, y + 13);
   ctx.moveTo(x - 13, y); ctx.lineTo(x - 8, y); ctx.moveTo(x + 8, y); ctx.lineTo(x + 13, y);
   ctx.stroke();
+  // while it's being moved (and for a moment after): how far it is, and what that leaves to the pin
+  const since = (performance.now() - (S.aimMovedAt || -1e9)) / 1000;
+  if (mine && (since < 2.5 || S.dragMap)) {
+    const fade = S.dragMap ? 1 : Math.min(1, (2.5 - since) / 0.6);
+    const left = Math.round(Math.hypot(S.hole.pin[0] - tx, S.hole.pin[1] - ty));
+    const lbl = `${Math.round(Math.hypot(tx - bx, ty - by))} yds` + (left >= 2 ? ` \u00B7 ${left} to pin` : "");
+    const lw = textW(lbl, FONT(8.5)) + 12;
+    ctx.globalAlpha = fade;
+    rrect(x - lw / 2, y - 31, lw, 14, 3, "rgba(9,18,30,0.82)");
+    text(lbl, x, y - 29, WHITE, FONT(8.5), "center");
+    ctx.globalAlpha = 1;
+  }
 }
 
 // Arrow on the ground at the pole's foot, pointing downhill (Links 2001).
