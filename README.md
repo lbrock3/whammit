@@ -236,7 +236,7 @@ Power is a share of that distance, so 50% with the mid putter rolls about 25 fee
 
 ### Hole map close-up and target distance
 
-On an approach, with the ball within 260 yds of the pin, the hole map closes in on the ball and the green (a box round both, at least 70 yds tall) instead of showing the whole hole. Clicking or dragging on it still aims at that exact spot. The view holds while the ball is in the air and changes when the next player's turn comes; tee shots and long holes show the whole hole as before.
+On an approach, with the ball within 260 yds of the pin, the hole map closes in on the ball and the green (a box round both, at least 70 yds tall) instead of showing the whole hole. Clicking or dragging on it still aims at that exact spot. The view holds while the ball is in the air and changes when the next player's turn comes; tee shots and long holes show the whole hole as before. The close-up also shows the green's break: the green is tinted by height against the pin, in the same colours as the putting contour grid (blue below the hole, yellow to pink above). White arrows point downhill, longer where it's steeper, and full length at 3.5%. Flat spots, under 0.4%, get no arrow.
 
 Moving the yellow target (clicking the view or the map, the arrow keys, Q / E, F) shows its distance on it, with what that leaves to the pin ("152 yds · 38 to pin"). The label stays while you drag on the map and fades a couple of seconds after the target stops.
 

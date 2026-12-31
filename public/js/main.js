@@ -1397,9 +1397,9 @@ function mapView() {
 }
 function getOverhead() {
   if (S.overhead && S.anim) return S.overhead;   // no jumping about mid-flight
-  const v = mapView(), key = (S.bigMap ? "big" : "small") + (v ? `|${v.x0},${v.y0},${v.x1},${v.y1}` : "");
-  if (!S.overhead || S.overhead.key !== key) {
-    S.overhead = S.bigMap ? renderOverhead(S.hole, 200, 264, v) : renderOverhead(S.hole, 72, 156, v);
+  const v = mapView(), pin = S.hole.pin, key = (S.bigMap ? "big" : "small") + (v ? `|${v.x0},${v.y0},${v.x1},${v.y1}|${pin}` : "");
+  if (!S.overhead || S.overhead.key !== key) {   // the approach close-up also shows the green's break
+    S.overhead = S.bigMap ? renderOverhead(S.hole, 200, 264, v, v && pin) : renderOverhead(S.hole, 72, 156, v, v && pin);
     S.overhead.key = key;
   }
   return S.overhead;

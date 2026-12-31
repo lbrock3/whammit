@@ -406,7 +406,9 @@ export function contourColor(inch) {
 // Top-down hole map (green at the top) as a canvas.
 // The top view of a hole, at most maxW x maxH px.  With view = { x0, y0, x1, y1 } (yards) it shows
 // just that part of the hole, at that box's shape (the approach-shot close-up of the green).
-export function renderOverhead(hole, maxW, maxH, view = null) {
+// With a view and a pin it also shows the green's break: the green tinted by height against the
+// hole (the putting contour colours) and arrows pointing downhill, longer where it's steeper.
+export function renderOverhead(hole, maxW, maxH, view = null, pin = null) {
   const V = view || { x0: 0, y0: 0, x1: hole.W, y1: hole.L }, vw = V.x1 - V.x0, vh = V.y1 - V.y0;
   const scale = Math.min(maxW / vw, maxH / vh);
   const w = Math.max(1, Math.round(vw * scale)), h = Math.max(1, Math.round(vh * scale));
@@ -445,5 +447,35 @@ export function renderOverhead(hole, maxW, maxH, view = null) {
     ctx.fillStyle = kind === PINE ? "rgb(22,58,24)" : kind === OAK ? "rgb(40,80,30)" : kind === AZALEA ? "rgb(214,60,150)" : kind === SPRUCE ? "rgb(30,66,56)" : kind === MAPLE ? "rgb(52,94,32)" : kind === JMAPLE ? "rgb(150,40,30)" : kind === NPINE ? "rgb(28,62,40)" : kind === PALM ? "rgb(76,108,50)" : "rgb(200,120,160)";
     ctx.beginPath(); ctx.arc(cx, cy, Math.max(1, rad * scale * 0.9), 0, Math.PI * 2); ctx.fill();
   }
+  if (view && pin) drawBreak(ctx, hole, V, scale, w, h, pin);
   return { canvas: out, toPx, scale, h, x0: V.x0, y0: V.y0 };
+}
+function drawBreak(ctx, hole, V, scale, w, h, pin) {
+  const refH = hole.heightAt(pin[0], pin[1]);
+  const img = ctx.getImageData(0, 0, w, h), d = img.data;
+  for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) {
+    const x = V.x0 + (px + 0.5) / scale, y = V.y0 + (h - py - 0.5) / scale;
+    if (!hole.inside(x, y) || hole.terrainAt(x, y) !== GREEN) continue;
+    const c = contourColor((hole.heightAt(x, y) - refH) * 36), q = (py * w + px) * 4;   // yards -> inches
+    for (let k = 0; k < 3; k++) d[q + k] = d[q + k] * 0.45 + c[k] * 0.55;
+  }
+  ctx.putImageData(img, 0, 0);
+  // downhill arrows on a grid about 9 px apart
+  const step = Math.max(2, 9 / scale), gx0 = Math.ceil(V.x0 / step) * step, gy0 = Math.ceil(V.y0 / step) * step;
+  ctx.lineWidth = scale > 2 ? 1.2 : 1; ctx.lineCap = "round";
+  for (let y = gy0; y <= V.y1; y += step) for (let x = gx0; x <= V.x1; x += step) {
+    if (!hole.inside(x, y) || hole.terrainAt(x, y) !== GREEN) continue;
+    const [gx, gy] = hole.gradientAt(x, y), g = Math.hypot(gx, gy);
+    if (g < 0.004) continue;   // flat: under 0.4%
+    const len = Math.min(1, g / 0.035) * step * scale * 0.8 + 2;   // px, full length at 3.5%
+    const ux = -gx / g, uy = gy / g;   // downhill, in canvas px (canvas y points down the hole)
+    const cx = (x - V.x0) * scale, cy = h - (y - V.y0) * scale;
+    const ax = cx - ux * len / 2, ay = cy - uy * len / 2, bx = cx + ux * len / 2, by = cy + uy * len / 2;
+    ctx.strokeStyle = g > 0.025 ? "rgba(255,255,255,0.95)" : "rgba(255,255,255,0.7)";
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
+    const hl = Math.min(3, len * 0.45);
+    ctx.moveTo(bx, by); ctx.lineTo(bx - ux * hl - uy * hl * 0.6, by - uy * hl + ux * hl * 0.6);
+    ctx.moveTo(bx, by); ctx.lineTo(bx - ux * hl + uy * hl * 0.6, by - uy * hl - ux * hl * 0.6);
+    ctx.stroke();
+  }
 }
