@@ -109,9 +109,13 @@ for (let i = 0; i < course.length; i++) {
       if (err <= 5 && (!pick || err < pick.err)) pick = { tee: r1(b), est, err, how: "mapped box" };
     }
     if (!pick) {
+      // never on a green, bunker or water: the nearest dry spot on the line, up to 30 yds either way
       let d = delta, p = pointAlong(linePts, d);
-      while (BAD.has(h.terrainAt(...p)) && d < delta + 25) { d += 1; p = pointAlong(linePts, d); }   // never on a green, bunker or water
-      const est = yards[fid] - (yB - yardage(h, p));
+      for (let k = 1; BAD.has(h.terrainAt(...p)) && k <= 60; k++) {
+        const dd = delta + (k % 2 ? 1 : -1) * Math.ceil(k / 2), q = pointAlong(linePts, dd);
+        if (dd >= 0 && h.inside(...q) && !BAD.has(h.terrainAt(...q))) { d = dd; p = q; break; }
+      }
+      const est = yards[fid] - d;           // d yds along the hole's line from the first set's tee
       if (h.terrainAt(...p) !== TEE) { layBox(h, p, pointAlong(linePts, d + 20), false); changedGrid = true; }
       pick = { tee: r1(p), est, how: d > delta ? "new box (moved forward off a hazard)" : "new box" };
     }
