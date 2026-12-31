@@ -18,7 +18,7 @@
 //    spins back) followed by rolling resistance set by the turf; greens use
 //    the stimpmeter.  Slopes pull the ball the whole way.
 
-import { ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, CART, makeRng } from "./course.js";
+import { ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, CART, HEATHER, makeRng } from "./course.js";
 
 export const G = 10.73;                 // yd/s^2
 const DT = 1 / 90;                      // output sample spacing (s)
@@ -77,6 +77,7 @@ export const SURFACE = {
   [TEE]: [1.00, 0, 0.010, 1.00], [FAIRWAY]: [1.00, 0, 0.012, 1.00], [FRINGE]: [0.90, 0, 0.012, 0.97],
   [GREEN]: [1.00, 0, 0.012, 1.00], [ROUGH]: [0.75, 1.5, 0.04, 0.86], [STRAW]: [0.75, 1.0, 0.06, 0.80],
   [SAND]: [0.70, 2.0, 0.05, 0.68], [CART]: [1.00, 0, 0.010, 1.00],
+  [HEATHER]: [0.55, 4.0, 0.10, 0.58],   // waist-high heather: you hack it out, short and wild
 };
 const lieOf = (t) => SURFACE[t] || SURFACE[ROUGH];
 
@@ -91,6 +92,7 @@ export const TURF = {
   [STRAW]:   { give: 1.60, rest: 0.60, slide: 0.55, roll: 0.32 },
   [SAND]:    { give: 3.20, rest: 0.15, slide: 0.90, roll: 0.95 },
   [CART]:    { give: 0.70, rest: 0.95, slide: 0.22, roll: 0.045 },   // concrete: a big bounce and a long run
+  [HEATHER]: { give: 2.60, rest: 0.30, slide: 0.85, roll: 0.75 },   // the ball dies where it lands
 };
 const turfOf = (t) => TURF[t] || TURF[ROUGH];
 // Rain (hole.wet): soft, wet turf off the greens takes more of the ball's speed when it lands,
@@ -393,7 +395,7 @@ function wormBurner(hole, start, yaw, dist, accuracy, rng, res) {
   for (let i = 0; i < 4000 && v > 0.05; i++) {
     const step = v * DT;
     const ter = hole.terrainAt(x, y);
-    const drag = ter === ROUGH || ter === STRAW ? 1.15 : 1;
+    const drag = ter === HEATHER ? 2.5 : ter === ROUGH || ter === STRAW ? 1.15 : 1;
     v = Math.max(0, v - dec * drag * DT);
     dir += curl * step;
     x += Math.sin(dir) * step; y += Math.cos(dir) * step; s += step;

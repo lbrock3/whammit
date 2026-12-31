@@ -4,7 +4,7 @@
 // tree sprites with mipmaps.  Like the classic renderer it draws one still
 // picture per shot, so it can afford the extra work.
 
-import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, CART, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, JMAPLE, NPINE, PHOTO, PALM, makeRng, greenRelief } from "/shared/course.js";
+import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, CART, HEATHER, CLIFF_SLOPE, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, JMAPLE, NPINE, PHOTO, PALM, makeRng, greenRelief } from "/shared/course.js";
 import { Renderer } from "./render.js";
 import { photoSprite } from "./photos.js";
 import { prepareScenery, sceneryGround, inClearing, drawScenery } from "./scenery.js";
@@ -33,8 +33,21 @@ const HAZE = DRY_HAZE.slice();   // set for each render: grey murk when it's rai
 const ALBEDO = {
   [ROUGH]: [50, 102, 38], [FAIRWAY]: [84, 150, 56], [GREEN]: [92, 168, 68], [SAND]: [226, 212, 168],
   [WATER]: [40, 78, 112], [TEE]: [86, 154, 60], [FRINGE]: [72, 136, 50], [STRAW]: [124, 92, 56],
-  [CART]: [176, 172, 162],
+  [CART]: [176, 172, 162], [HEATHER]: [132, 116, 70],
 };
+// a seaside links: firm fescue, paler and yellower than parkland grass
+const ALBEDO_LINKS = Object.assign({}, ALBEDO, {
+  [ROUGH]: [94, 108, 50], [FAIRWAY]: [118, 142, 62], [GREEN]: [104, 152, 62], [TEE]: [116, 142, 62], [FRINGE]: [102, 132, 54],
+  [SAND]: [220, 200, 156],
+});
+// heather and long fescue: golden-brown seed heads over darker heather, with purple and green in it
+function heatherColor(X, Y) {
+  const a = fbm(X * 0.11, Y * 0.11, 3), b = fbm(X * 0.6 + 9, Y * 0.6, 2), p = sstep(0.62, 0.8, fbm(X * 0.05 + 4, Y * 0.05, 3));
+  let R = 96 + 62 * a, G = 88 + 46 * a, B = 56 + 22 * a;             // dark heather to pale fescue
+  R += (108 - R) * p * 0.6; G += (78 - G) * p * 0.6; B += (96 - B) * p * 0.6;   // patches of heather in flower
+  const g = sstep(0.55, 0.75, b) * 0.35; R += (90 - R) * g; G += (110 - G) * g; B += (54 - B) * g;   // green grass among it
+  return [R, G, B];
+}
 
 const AZALEA_BLOOM = [[226, 58, 150], [236, 84, 92], [246, 236, 240]];
 
@@ -280,8 +293,18 @@ export class RendererPlus {
     const light = new Float32Array(n);
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
       const i = r * cols + c, t = terrain[i];
-      let [R, G, B] = ALBEDO[t];
       const X = c / RES, Y = r / RES;
+      let [R, G, B] = t === HEATHER ? heatherColor(X, Y) : (hole.links ? ALBEDO_LINKS : ALBEDO)[t];
+      if (hole.links && t !== GREEN && t !== SAND && t !== WATER) {   // cliff and dune faces: bare earth and rock
+        const c1 = Math.max(0, c - 1), c2 = Math.min(cols - 1, c + 1), r1 = Math.max(0, r - 1), r2 = Math.min(rows - 1, r + 1);
+        const sl = Math.hypot((height[r * cols + c2] - height[r * cols + c1]) / ((c2 - c1) / RES), (height[r2 * cols + c] - height[r1 * cols + c]) / ((r2 - r1) / RES));
+        const k = sstep(CLIFF_SLOPE * 0.8, CLIFF_SLOPE * 1.3, sl);
+        if (k > 0) {
+          const v = 0.8 + 0.4 * fbm(X * 0.7, Y * 0.7 + 3, 3), dk = fbm(X * 0.25 + 7, Y * 0.25, 2);
+          const rr = (dk > 0.55 ? 112 : 146) * v, rg = (dk > 0.55 ? 104 : 130) * v, rb = (dk > 0.55 ? 96 : 104) * v;   // dark basalt and sandy earth
+          R += (rr - R) * k; G += (rg - G) * k; B += (rb - B) * k;
+        }
+      }
       const big = 0.9 + 0.2 * fbm(X * 0.08, Y * 0.08, 3);   // large patchy variation
       let m = big;
       if (t === STRAW) { const k = fbm(X * 0.5, Y * 0.5, 3); R *= 0.85 + 0.3 * k; G *= 0.85 + 0.3 * k; B *= 0.8 + 0.3 * k; }
@@ -296,6 +319,13 @@ export class RendererPlus {
       const sh = 1 - 0.78 * occ[i];
       light[i] = t === WATER ? 1 - 0.35 * occ[i] : 0.42 * (1 - 0.25 * occ[i]) + 0.95 * lam * sh;
     }
+    // how deep into the heather each cell is (0 at its edge, 1 two yards in): the tufts grow in
+    // over that, so the edge of the deep rough is a soft bank of grass, not a wall
+    const hm = new Float32Array(n);
+    for (let i = 0; i < n; i++) hm[i] = terrain[i] === HEATHER ? 1 : 0;
+    const hb = blur(hm, rows, cols, 10);
+    for (let i = 0; i < n; i++) hm[i] = hm[i] ? sstep(0.35, 0.95, hb[i]) : 0;
+    this.tuft = hm;
     this.alb = alb; this.light = light; this.hole = hole;
     this.scen = prepareScenery(hole);     // a clubhouse and its grounds, where the course has one
     // real trees in a band just outside the hole, so nearby woods aren't a flat wall
@@ -350,6 +380,14 @@ export class RendererPlus {
           const L = light[k] * w00 + light[k + 1] * w10 + light[k + cols] * w01 + light[k + cols + 1] * w11;
           const t = hole.terrain[Math.round(gy) * cols + Math.round(gx)];
           let m = 1;
+          const tf = this.tuft[k] * w00 + this.tuft[k + 1] * w10 + this.tuft[k + cols] * w01 + this.tuft[k + cols + 1] * w11;
+          if (tf > 0) {   // waist-high tufts, parted round the ball (3 yds in front of the camera) so its lie stays in view
+            const db = Math.hypot(px - cam.x - cam.fx * 3, py - cam.y - cam.fy * 3);
+            h += 0.6 * tf * (0.55 + 0.45 * vnoise(px * 0.9, py * 0.9)) * sstep(1.2, 3.5, db);
+          }
+          if (t === HEATHER) {
+            if (z < 140) m *= 1 + (1 - z / 140) * 0.28 * (vnoise(px * 4.5, py * 4.5) * 0.5 + vnoise(px * 11, py * 11) * 0.5 - 0.5);   // tussocks and seed heads
+          }
           if (t === WATER) {
             // sky reflected at a grazing angle, deeper colour looking down, small ripples
             const down = (cam.z - h) / z;
@@ -387,7 +425,10 @@ export class RendererPlus {
           const cn = fbm(px * 0.05, py * 0.05, 3), fine = fbm(px * 0.5, py * 0.5, 2);
           h += 2.5 * cn + 1.2 * Math.sin(px * 0.06) * Math.cos(py * 0.05);
           const k = (0.78 + 0.3 * cn) * (1 + 0.12 * (fine - 0.5) * detail);
-          R = 132 * k; G = 140 * k; B = 86 * k;
+          const hc = heatherColor(px, py);   // the same heather and marram as the deep rough
+          R = hc[0] * k; G = hc[1] * k; B = hc[2] * k;
+          const out = Math.hypot(Math.max(0, -px, px - hole.W), Math.max(0, -py, py - hole.L));
+          h += 0.6 * (0.55 + 0.45 * vnoise(px * 0.9, py * 0.9)) * sstep(0, 3, out);
         } else if (Math.hypot(Math.max(0, -px, px - hole.W), Math.max(0, -py, py - hole.L)) < this.BAND) {
           // forest floor under the trees just outside the hole
           const k = 0.5 + 0.35 * fbm(px * 0.4, py * 0.4, 3);

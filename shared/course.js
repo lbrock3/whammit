@@ -10,13 +10,21 @@
 // browser build the exact same hole.
 
 export const RES = 2;
-export const ROUGH = 0, FAIRWAY = 1, GREEN = 2, SAND = 3, WATER = 4, TEE = 5, FRINGE = 6, STRAW = 7, CART = 8;   // CART: a cart path (free relief)
-export const TERRAIN_NAMES = ["Rough", "Fairway", "Green", "Bunker", "Water", "Tee", "Fringe", "Pine straw", "Cart path"];
+export const ROUGH = 0, FAIRWAY = 1, GREEN = 2, SAND = 3, WATER = 4, TEE = 5, FRINGE = 6, STRAW = 7, CART = 8, HEATHER = 9;   // CART: a cart path (free relief); HEATHER: a links' deep rough, waist-high heather and fescue
+export const TERRAIN_NAMES = ["Rough", "Fairway", "Green", "Bunker", "Water", "Tee", "Fringe", "Pine straw", "Cart path", "Heather"];
 export const BASE_COLORS = [
   [44, 108, 36], [74, 158, 54], [92, 186, 70], [226, 210, 156],
   [38, 86, 168], [82, 166, 58], [64, 142, 48], [122, 92, 52],
-  [170, 166, 158],
+  [170, 166, 158], [138, 124, 76],
 ];
+// a seaside links: firm fescue turf, paler and more yellow than parkland grass
+export const LINKS_COLORS = [
+  [106, 122, 60], [128, 154, 70], [116, 164, 72], [222, 204, 160],
+  [38, 86, 168], [126, 152, 68], [114, 144, 62], [122, 92, 52],
+  [170, 166, 158], [138, 124, 76],
+];
+// on a links, ground steeper than this (rise over run) shows bare earth and rock: cliffs and dune faces
+export const CLIFF_SLOPE = 0.95;
 export const PINE = 0, OAK = 1, DOGWOOD = 2, AZALEA = 3, SPRUCE = 4, MAPLE = 5, BIG_OAK = 6, JMAPLE = 7, NPINE = 8, PHOTO = 9, PALM = 10;   // PALM: a sabal (cabbage) palm, a tall bare trunk under a round head of fronds
    // PHOTO: an object from a picture the builder user imported (t[5] is its image id)    // NPINE: a small northern pine (white / red / Scots), open whorled crown on a short trunk    // BIG_OAK: a lone specimen oak, short massive trunk under a huge spreading dome   // azaleas are flowering bushes (Augusta); spruces are the planted evergreens of Midwest courses
 export const PLANT_NAMES = ["Pine", "Oak", "Dogwood", "Azalea", "Spruce", "Maple", "Specimen oak", "Japanese maple", "Northern pine", "Photo object", "Palm"];
@@ -162,7 +170,7 @@ export function colorRegion(hole, r0, r1, c0, c1, noise) {
     for (let c = c0; c < c1; c++) {
       const X = (c + 0.5) / RES, i = r * cols + c;
       const t = terrain[i];
-      let [R, G, B] = BASE_COLORS[t];
+      let [R, G, B] = (hole.links ? LINKS_COLORS : BASE_COLORS)[t];
       let m = 1;
       if (t === FAIRWAY) m = (Math.floor(Y / 9) % 2 === 0) ? 1.08 : 0.94;
       else if (t === GREEN) m = (Math.floor((X + Y) / 3) % 2 === 0) ? 1.05 : 0.97;
@@ -176,6 +184,10 @@ export function colorRegion(hole, r0, r1, c0, c1, noise) {
         const nl = Math.sqrt(gx * gx + gy * gy + 1);
         const s = (-gx * lx - gy * ly + lz) / nl;
         shade = Math.min(1.25, Math.max(0.55, 0.55 + 0.6 * (s - 0.6) * 2.2 + 0.25));
+        if (hole.links && t !== GREEN && t !== SAND) {   // cliff and dune faces: bare earth and rock
+          const k = sstepC(CLIFF_SLOPE * 0.8, CLIFF_SLOPE * 1.3, Math.hypot(gx, gy));
+          R += (132 - R) * k; G += (118 - G) * k; B += (100 - B) * k;
+        }
       }
       const d = noise(t, i);
       col[i * 3] = Math.max(0, Math.min(255, R * m * shade + d));
@@ -204,9 +216,12 @@ export function useTees(hole, set) {
   return hole;
 }
 
+const sstepC = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
 export class Hole {
-  constructor(spec, number, seed, { colors = true, raw = null } = {}) {
+  constructor(spec, number, seed, { colors = true, raw = null, links = false } = {}) {
     this.spec = spec;
+    this.links = links;   // a seaside links: open dunes beyond the holes, no woods, links colours
     this.number = number;
     this.par = spec.par;
     this.name = spec.name || "";
@@ -386,7 +401,7 @@ export class Hole {
     // "distance from the playing area" approximation for tree placement
     const clear = (spec.trees || {}).clearance ?? 14;
     const play = new Float32Array(N);
-    for (let i = 0; i < N; i++) { const t = this.terrain[i]; play[i] = (t !== ROUGH && t !== STRAW) ? 1 : 0; }
+    for (let i = 0; i < N; i++) { const t = this.terrain[i]; play[i] = (t !== ROUGH && t !== STRAW && t !== HEATHER) ? 1 : 0; }
     const near = boxBlur(play, rows, cols, Math.round(clear * RES));
     this.fwDist = new Float32Array(N);
     for (let i = 0; i < N; i++) this.fwDist[i] = near[i] > 1e-3 ? 0 : clear + 12;
@@ -541,8 +556,7 @@ export class Course {
     if (!this._holes.has(i)) {
       const s = this.holeSpecs[i];
       if (s.height_u16_z && !this._raw.has(i)) throw new Error("call course.prepare() first");
-      this._holes.set(i, new Hole(s, i + 1, this.seed, { colors: this.colors, raw: this._raw.get(i) }));
-      this._holes.get(i).links = !!this.spec.links;   // a seaside links: open dunes beyond the holes, no woods
+      this._holes.set(i, new Hole(s, i + 1, this.seed, { colors: this.colors, raw: this._raw.get(i), links: !!this.spec.links }));
     }
     return this._holes.get(i);
   }

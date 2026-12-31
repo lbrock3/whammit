@@ -273,11 +273,22 @@ function beam(ax, ay, bx, by, w, z0a, z1a, z0b = z0a, z1b = z1a) {   // a box al
 }
 function fenceFaces(f, faces) {
   const pts = f.pts || [], col = f.color || [240, 240, 236], style = f.style || "rail";
-  const H = f.h || (style === "wall" ? 1.1 : style === "chain" ? 1.6 : 1.2);
+  const H = f.h || (style === "wall" ? 1.1 : style === "chain" ? 1.6 : style === "wire" ? 1.15 : 1.2);
   for (let k = 1; k < pts.length; k++) {
     const [ax, ay, az] = pts[k - 1], [bx, by, bz] = pts[k], L = Math.hypot(bx - ax, by - ay);
     if (L < 0.1) continue;
     if (style === "wall") { hexa(beam(ax, ay, bx, by, 0.55, az - 0.3, az + H, bz - 0.3, bz + H), col, faces); continue; }
+    if (style === "wire") {   // a stock fence: weathered wooden posts with plain wires strung between them
+      const n = Math.max(1, Math.round(L / 3));
+      for (let j = 0; j <= n; j++) {
+        if (j === 0 && k > 1) continue;
+        const t = j / n, x = ax + (bx - ax) * t, y = ay + (by - ay) * t, z = az + (bz - az) * t;
+        hexa(post(x, y, 0.09, z - 0.2, z + H + 0.04), col, faces);
+      }
+      for (const hh of [H, H * 0.72, H * 0.44, H * 0.18])
+        hexa(beam(ax, ay, bx, by, 0.03, az + hh - 0.035, az + hh, bz + hh - 0.035, bz + hh), [92, 94, 96], faces);
+      continue;
+    }
     const n = Math.max(1, Math.round(L / (style === "chain" ? 3 : 2.5)));
     for (let j = 0; j <= n; j++) {
       if (j === 0 && k > 1) continue;

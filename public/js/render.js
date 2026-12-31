@@ -9,7 +9,7 @@ import { RES, GREEN, FRINGE, WATER, SAND, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MA
 const DRY_HAZE = [168, 188, 204], WET_HAZE = [140, 146, 152];
 const HAZE = DRY_HAZE.slice();   // set for each render: grey murk when it's raining
 const WOODS = [30, 66, 30];
-const DUNES = [128, 138, 84];   // marram grass beyond a links' holes
+const DUNES = [134, 122, 76];   // heather and marram grass beyond a links' holes
 
 export class Camera {
   constructor(x, y, z, yaw, horizon, f) {

@@ -135,7 +135,7 @@ function cleanGrid(g, W, L) {
     tb = zlib.inflateSync(Buffer.from(String(g.terrain_u8_z || ""), "base64"), { maxOutputLength: rows * cols + 16 });
   } catch { return null; }
   if (hb.length !== rows * cols * 2 || tb.length !== rows * cols) return null;
-  for (let i = 0; i < tb.length; i++) if (tb[i] > 8) return null;   // 8 is cart path
+  for (let i = 0; i < tb.length; i++) if (tb[i] > 9) return null;   // 8 is cart path, 9 heather
   const lo = Number(g.height_range && g.height_range[0]), hi = Number(g.height_range && g.height_range[1]);
   if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo || lo < -500 || hi > 3000 || hi - lo > 400) return null;
   return { terrain: tb, height_u16_z: String(g.height_u16_z), terrain_u8_z: String(g.terrain_u8_z), height_range: [lo, hi] };
