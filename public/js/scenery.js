@@ -61,7 +61,7 @@ export function sceneryGround(S, px, py, h) {
     const t = sstep(0, 18, out);
     // soft edge to the woods round the clearing
     const edge = Math.min(px - s.x0, s.x1 - px, py - s.y0, s.y1 - py);
-    if (edge < 4 && hash(Math.floor(px / 3), Math.floor(py / 3)) > edge / 4) return null;
+    if (edge < 4 && hash(Math.floor(px / 3), Math.floor(py / 3)) > edge / 4) continue;   // ragged edge: unless another clearing covers it
     let [R, G, B] = GROUND[k];
     const n = 0.92 + 0.16 * hash(Math.floor(px * 2), Math.floor(py * 2));
     if (k === KIND.putting) { const m = 0.97 + 0.05 * hash(Math.floor(px * 3), Math.floor(py * 3)); R *= m; G *= m; B *= m; }
