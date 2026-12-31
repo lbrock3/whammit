@@ -1,9 +1,9 @@
 // Game rules for one room.  The server is the referee: it simulates every
 // shot so all players see exactly the same ball flight.
 
-import { useTees, Course, TERRAIN_NAMES } from "../shared/course.js";
-import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, TAP_INS, holeOrder, cleanSettings, DEFAULT_SETTINGS, mulligansLeft, LEON_CLUB, matchResult } from "../shared/settings.js";
-import { simulateShot, shotToWire, MPH, CLUBS, DEVASTATOR, DRIVER, isPutter, devBoost, cleanTraj } from "../shared/physics.js";
+import { useTees, Course, TERRAIN_NAMES, FAIRWAY, FRINGE, ROUGH, STRAW, GREEN } from "../shared/course.js";
+import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, TAP_INS, holeConditions, holeOrder, cleanSettings, DEFAULT_SETTINGS, mulligansLeft, LEON_CLUB, matchResult } from "../shared/settings.js";
+import { simulateShot, shotToWire, MPH, CLUBS, DEVASTATOR, DRIVER, isPutter, devBoost, cleanTraj, PUNCH, punchOk } from "../shared/physics.js";
 
 export const MAX_STROKES = 10;
 const LEON_IRON = CLUBS.findIndex(c => c[0] === "5 Iron");
@@ -33,6 +33,9 @@ export function scoreName(strokes, par) {
   return { "-3": "Albatross!", "-2": "Eagle!", "-1": "Birdie!", "0": "Par", "1": "Bogey",
            "2": "Double bogey", "3": "Triple bogey" }[String(d)] || (d > 0 ? `+${d}` : `${d}`);
 }
+
+// put a hole's conditions on the hole the physics plays
+export function applyCond(h, c) { h.greenMu = c.greenMu; h.greenGive = c.greenGive; h.wet = !!c.wet; }
 
 export class Game {
   constructor() {
@@ -128,10 +131,10 @@ export class Game {
     const h = useTees(this.hole, this.settings.tees);
     const cr = this.condRand();
     h.pin = h.pins[Math.floor(cr() * h.pins.length)];
-    h.greenMu = GREEN_SPEEDS[this.settings.greens].mu;
-    h.greenGive = GREEN_FIRMNESS[cleanSettings(this.settings).firmness].give;
-    const choices = WIND_LEVELS[this.settings.wind].mph;
-    this.windMph = choices[Math.floor(cr() * choices.length)];
+    // this hole's conditions: green speed and firmness, rain, the wind's strength
+    this.cond = holeConditions(this.settings, cr);
+    applyCond(h, this.cond);
+    this.windMph = this.cond.windMph;
     const dir = cr() * 2 * Math.PI, w = this.windMph * MPH;
     this.lastShot = null;
     this.wind = [Math.sin(dir) * w, Math.cos(dir) * w];
@@ -142,6 +145,7 @@ export class Game {
       p.pickedUp = false;
       p.lie = h.terrainAt(...h.tee);
       p.mullHole = 0;
+      p.mud = 0;
       p.devastator = p.devastatorNext;   // earned on the previous hole: 1 for a birdie, 2 (Double) for an eagle or better
       p.devastatorNext = 0;
       p.leon = !!p.leonNext;             // Leon Mode: a double bogey or worse on the previous hole
@@ -223,12 +227,13 @@ export class Game {
     accuracy = effectiveAccuracy(rawAcc, power, p.difficulty);
     yaw = Number(yaw);
     if (!Number.isFinite(yaw)) yaw = 0;
-    this.lastShot = { pid, ball: p.ball.slice(), lie: p.lie, strokes: p.strokes };
+    this.lastShot = { pid, ball: p.ball.slice(), lie: p.lie, strokes: p.strokes, mud: p.mud || 0 };
     // -2 hook, -1 draw, 0 straight, 1 fade, 4 slice, 2 chip, 5 flop
     shape = isPutter(club) ? 0 : [-2, -1, 0, 1, 2, 4, 5].includes(Math.round(Number(shape))) ? Math.round(Number(shape)) : 0;
     if (shape === 2 && club < 4) shape = 0;          // chips are for irons and wedges
     if (shape === 5 && club < 11) shape = 0;         // flops are for the wedges
-    traj = isPutter(club) || shape === 2 || shape === 5 ? 0 : cleanTraj(traj);   // -1 low, 0 normal, 1 high
+    traj = isPutter(club) || shape === 2 || shape === 5 ? 0 : cleanTraj(traj);   // -2 punch, -1 low, 0 normal, 1 high
+    if (traj === PUNCH && !punchOk(club)) traj = -1;   // the punch is for irons and wedges
     const seed = Math.floor(this.rand() * 2 ** 30);
     let res, leon = false;
     if (this.leonShot(p)) {
@@ -239,10 +244,17 @@ export class Game {
       res = simulateShot(h, p.ball.slice(), yaw, club, want, accuracy, this.wind, seed, 3, 0);
       power = 1;
     } else
-      res = simulateShot(h, p.ball.slice(), yaw, club, power * devBoost(club, p.devastator), accuracy, this.wind, seed, shape, traj);
+      res = simulateShot(h, p.ball.slice(), yaw, club, power * devBoost(club, p.devastator), accuracy, this.wind, seed, shape, traj, isPutter(club) ? 0 : p.mud || 0);
     p.strokes += 1 + res.penalty;
     p.ball = res.end.slice();
     p.lie = res.lie;
+    // mud balls: in the rain, a ball that comes down in the fairway or rough may pick up a
+    // clump of mud on one side (more often in the rough); one on the green is marked and cleaned
+    p.mud = isPutter(club) && res.lie !== GREEN ? p.mud || 0 : 0;
+    if (this.cond && this.cond.wet && !isPutter(club) && !res.penalty && res.carry > 25 && [FAIRWAY, FRINGE, ROUGH, STRAW].includes(res.lie)) {
+      const r = this.rand();
+      if (r < (res.lie === FAIRWAY || res.lie === FRINGE ? 0.35 : 0.5)) p.mud = Math.round((this.rand() < 0.5 ? -1 : 1) * (0.5 + 0.5 * this.rand()) * 100) / 100;
+    }
     let msg = null;
     let tapIn = false;
     if (res.outcome === "holed") { p.holed = true; msg = scoreName(p.strokes, h.par); }
@@ -277,7 +289,7 @@ export class Game {
       this.honors = ls.finish.honors;
       this.phase = "playing";
     }
-    p.ball = ls.ball; p.lie = ls.lie; p.strokes = ls.strokes;
+    p.ball = ls.ball; p.lie = ls.lie; p.strokes = ls.strokes; p.mud = ls.mud || 0;
     p.holed = false; p.pickedUp = false;
     p.mullHole = (p.mullHole || 0) + 1;
     p.mulligans = (p.mulligans || 0) + 1;
@@ -290,7 +302,7 @@ export class Game {
   toSave() {
     return { phase: this.phase, holeIdx: this.holeIdx, pos: this.pos, order: this.order, turn: this.turn,
              wind: this.wind, windMph: this.windMph, settings: this.settings, honors: this.honors,
-             condSeed: this.condSeed, lastShot: this.lastShot, pin: this.course ? this.hole.pin : null,
+             condSeed: this.condSeed, lastShot: this.lastShot, cond: this.cond, pin: this.course ? this.hole.pin : null,
              players: this.players.map(p => ({ ...p })) };
   }
   async restore(d, courseSpec, courseFile) {
@@ -305,8 +317,8 @@ export class Game {
     this.course.forget(this.holeIdx);
     const h = useTees(this.hole, this.settings.tees);
     h.pin = d.pin || h.pins[0];
-    h.greenMu = GREEN_SPEEDS[this.settings.greens].mu;
-    h.greenGive = GREEN_FIRMNESS[this.settings.firmness].give;
+    this.cond = d.cond || holeConditions(this.settings, () => 0.5);
+    applyCond(h, this.cond);
     this.phase = d.phase; this.turn = d.turn; this.wind = d.wind; this.windMph = d.windMph;
     this.honors = d.honors; this.lastShot = d.lastShot || null;
     this.players = d.players.map(p => ({ ...p, connected: false }));
@@ -316,12 +328,12 @@ export class Game {
     const h = this.course ? this.hole : null;
     return {
       phase: this.phase, hole: this.holeIdx, pin: h ? h.pin : null, turn: this.turn,
-      wind: this.wind.map(v => Math.round(v * 1000) / 1000), windMph: this.windMph, settings: this.settings,
+      wind: this.wind.map(v => Math.round(v * 1000) / 1000), windMph: this.windMph, settings: this.settings, cond: this.cond || null,
       mulliganFor: this.lastShot && this.canMulligan(this.lastShot.pid) ? this.lastShot.pid : null,
       players: this.players.map(p => ({ id: p.id, name: p.name, client: p.client, scores: p.scores,
         strokes: p.strokes, ball: p.ball, holed: p.holed, lie: p.lie, connected: p.connected, pickedUp: p.pickedUp,
         difficulty: p.difficulty, devastator: p.devastator, devastatorNext: p.devastatorNext,
-        mulligans: p.mulligans || 0, mullHole: p.mullHole || 0, leon: this.leonShot(p), leonNext: !!p.leonNext })),
+        mulligans: p.mulligans || 0, mullHole: p.mullHole || 0, mud: p.mud || 0, leon: this.leonShot(p), leonNext: !!p.leonNext })),
       // scores line up with holes: the course hole indexes played, in order
       holes: this.course ? this.order : [],
       pars: this.course ? this.order.map(i => this.course.holeSpecs[i].par) : [],

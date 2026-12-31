@@ -1,7 +1,7 @@
 // Just Tap It In browser client.
 import { Course, useTees, GREEN, FRINGE, SAND, TEE, TERRAIN_NAMES, BASE_COLORS } from "/shared/course.js";
-import { CLUBS, PUTTER, DEVASTATOR, DOUBLE_BOOST, devBoost, TRAJ, trajCarry, SURFACE, suggestClub, suggestClubFor, suggestPutter, sideSlope, upSlope, isPutter, putterReach, simulateShot } from "/shared/physics.js";
-import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, MULLIGAN_RULES, SCORING, TAP_INS, HOLE_SETS, cleanSettings, describeSettings, mulligansLeft, skinsResult, matchResult } from "/shared/settings.js";
+import { CLUBS, PUTTER, DEVASTATOR, DOUBLE_BOOST, devBoost, TRAJ, trajCarry, SURFACE, suggestClub, suggestClubFor, suggestPutter, sideSlope, upSlope, isPutter, putterReach, simulateShot, PUNCH, punchOk } from "/shared/physics.js";
+import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, WEATHER, holeConditions, MULLIGAN_RULES, SCORING, TAP_INS, HOLE_SETS, cleanSettings, describeSettings, mulligansLeft, skinsResult, matchResult } from "/shared/settings.js";
 import { findPuttLine } from "/shared/puttline.js";
 import { planDrive } from "/shared/drive_plan.js";
 const DEV_RED = "#e01818";
@@ -284,14 +284,22 @@ $("lobby-wind").innerHTML = Object.entries(WIND_LEVELS).map(([k, v]) =>
 $("lobby-greens").innerHTML = Object.entries(GREEN_SPEEDS).map(([k, v]) =>
   `<option value="${k}">${v.label} (stimp ${v.stimp})</option>`).join("");
 $("lobby-firm").innerHTML = Object.entries(GREEN_FIRMNESS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
+$("lobby-weather").innerHTML = Object.entries(WEATHER).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
+// Links Misery sets its own wind and greens, hole by hole
+function weatherLocks(prefix) {
+  const m = $(prefix + "-weather").value === "misery";
+  for (const id of ["wind", "greens", "firm"]) $(prefix + "-" + id).disabled = m;
+}
 function sendSettings() {
-  const s = cleanSettings({ wind: $("lobby-wind").value, greens: $("lobby-greens").value, firmness: $("lobby-firm").value, mulligans: $("lobby-mull").value, scoring: $("lobby-scoring").value, tapins: $("lobby-tapins").value,
+  weatherLocks("lobby");
+  const s = cleanSettings({ weather: $("lobby-weather").value, wind: $("lobby-wind").value, greens: $("lobby-greens").value, firmness: $("lobby-firm").value, mulligans: $("lobby-mull").value, scoring: $("lobby-scoring").value, tapins: $("lobby-tapins").value,
                          tees: $("lobby-tees").value, leon: $("lobby-leon").value, holes: $("lobby-holes").value, picked: [...document.querySelectorAll("#lobby-pick input:checked")].map(b => +b.value) });
   localStorage.setItem("fw386-conditions", JSON.stringify(s));
   S.socket.emit("settings", s);
 }
 $("lobby-mull").innerHTML = Object.entries(MULLIGAN_RULES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
 $("lobby-wind").onchange = sendSettings;
+$("lobby-weather").onchange = sendSettings;
 $("lobby-greens").onchange = sendSettings;
 $("lobby-firm").onchange = sendSettings;
 $("lobby-mull").onchange = sendSettings;
@@ -462,7 +470,7 @@ function showLobby(info) {
   const canSet = S.isHost && !tour;
   $("lobby-settings-wrap").classList.toggle("hidden", !canSet);
   $("lobby-course-wrap").classList.toggle("hidden", !canSet);
-  if (canSet) { $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-firm").value = conds.firmness; $("lobby-mull").value = conds.mulligans; $("lobby-scoring").value = conds.scoring; $("lobby-tapins").value = conds.tapins; $("lobby-diff").value = info.difficulty || "normal"; $("lobby-holes").value = conds.holes; fillTees(info.courseFile, conds.tees); $("lobby-leon").value = conds.leon; }
+  if (canSet) { $("lobby-weather").value = conds.weather; weatherLocks("lobby"); $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-firm").value = conds.firmness; $("lobby-mull").value = conds.mulligans; $("lobby-scoring").value = conds.scoring; $("lobby-tapins").value = conds.tapins; $("lobby-diff").value = info.difficulty || "normal"; $("lobby-holes").value = conds.holes; fillTees(info.courseFile, conds.tees); $("lobby-leon").value = conds.leon; }
   if (canSet) drawPick(conds, info.courseFile); else $("lobby-pick").classList.add("hidden");
   const ps = info.players, nP = ps.length;
   const matchNote = conds.scoring !== "match" || tour ? "" :
@@ -590,7 +598,8 @@ async function applyState(st) {
     S.overhead = null;
     S.showCard = false;
     const h = S.hole;
-    S.banner = [`Hole ${h.number}  -  ${h.name ? h.name + "  -  " : ""}Par ${h.par}, ${h.yardage} yds`, 3.0, false];
+    const cl = st.cond && st.cond.label && cleanSettings(st.settings).weather === "misery" ? st.cond.label : st.cond && st.cond.wet ? "Rain" : "";
+    S.banner = [`Hole ${h.number}  -  ${h.name ? h.name + "  -  " : ""}Par ${h.par}, ${h.yardage} yds`, cl ? 4.0 : 3.0, false, cl];
     if (st.hole === 0 && st.tournament) S.notice = [`Official round: ${st.tournament.name}. Your card goes on the leaderboard as you play.`, 5];
     const dbl = st.players.filter(p => p.devastator === 2).map(p => p.name);
     const dev = st.players.filter(p => p.devastator && p.devastator !== 2).map(p => p.name);
@@ -606,7 +615,10 @@ async function applyState(st) {
     const nextH = (st.holes || [])[(st.holes || []).indexOf(st.hole) + 1];
     if (nextH !== undefined) setTimeout(() => S.course.hole(nextH), 1500);
   }
-  if (S.hole) { S.hole.greenMu = GREEN_SPEEDS[cleanSettings(st.settings).greens].mu; S.hole.greenGive = GREEN_FIRMNESS[cleanSettings(st.settings).firmness].give; }
+  if (S.hole) {   // this hole's conditions, as the server set them up (older servers: from the settings)
+    const c = st.cond || holeConditions(st.settings, () => 0.5);
+    S.hole.greenMu = c.greenMu; S.hole.greenGive = c.greenGive; S.hole.wet = !!c.wet;
+  }
 
   S.hole.pin = st.pin;
   if (st.phase === "playing" && st.turn !== null) {
@@ -922,6 +934,7 @@ function changeClub(d) {
   const has = !!S.state.players[S.state.turn].devastator;
   do { S.club = (S.club + d + CLUBS.length) % CLUBS.length; } while (S.club === DEVASTATOR && !has);
   if (!shapeOk(S.shape || 0)) S.shape = 0;       // a flop needs a wedge, a chip an iron
+  if (S.traj === PUNCH && !punchOk(S.club)) S.traj = -1;   // woods can't punch: the low shot instead
   if (wasPutt !== (isPutter(S.club))) {
     const p = S.state.players[S.state.turn];
     S.aimDist = isPutter(S.club) ? ballInfo(p).d : null;
@@ -1010,7 +1023,7 @@ window.addEventListener("keydown", (e) => {
       setShape(ring[(i + 1) % ring.length]);
     }
   }
-  else if (k === "h" || k === "H") { if (!isPutter(S.club) && !ownFlight()) setTraj({ "0": 1, "1": -1, "-1": 0 }[String(S.traj || 0)]); }
+  else if (k === "h" || k === "H") { if (!isPutter(S.club) && !ownFlight()) setTraj(punchOk(S.club) ? { "0": 1, "1": -1, "-1": PUNCH, "-2": 0 }[String(S.traj || 0)] : { "0": 1, "1": -1, "-1": 0, "-2": 0 }[String(S.traj || 0)]); }
   else if (k === "g" || k === "G") toggleGrid();
   else if (k === "v" || k === "V") { if (myTurn()) renderView(); }
   else if (k === "Enter") nextHole();
@@ -1128,8 +1141,10 @@ function drawShapeButtons() {
     button(label, SW - 216, 318 + (i - (list.length - 4)) * 22, 56, 18, () => setShape(v), idle || (S.shape || 0) === v, (S.shape || 0) === v ? "gold" : "dark"));
   // trajectory: high / normal / low (not for chips or flops)
   if (ownFlight()) return;
-  [[1, "High"], [0, "Normal"], [-1, "Low"]].forEach(([v, label], i) =>
-    button(label, SW - 276, 318 + i * 22, 56, 18, () => setTraj(v), idle || (S.traj || 0) === v, (S.traj || 0) === v ? "gold" : "dark"));
+  const tl = [[1, "High"], [0, "Normal"], [-1, "Low"]];
+  if (punchOk(S.club)) tl.unshift([PUNCH, "Punch"]);   // irons and wedges: a low knockdown under the wind and the branches
+  tl.forEach(([v, label], i) =>
+    button(label, SW - 276, 318 + (i - (tl.length - 3)) * 22, 56, 18, () => setTraj(v), idle || (S.traj || 0) === v, (S.traj || 0) === v ? "gold" : "dark"));
 }
 // one tap points the shot straight at the flag (same as F)
 function drawPinButton() {
@@ -1512,8 +1527,9 @@ function drawInfoStack() {
   ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.lineWidth = 1; ctx.stroke();
   ctx.fillStyle = WHITE; ctx.beginPath(); ctx.arc(lx, ly - 1, 4.5, 0, 7); ctx.fill();
   let effect;
-  const gs = GREEN_SPEEDS[cleanSettings(st.settings).greens];
-  if (putting) effect = `${lie === GREEN ? "" : "Off the green \u00B7 "}${gs.label} greens, stimp ${gs.stimp}`;
+  const gs = GREEN_SPEEDS[cleanSettings(st.settings).greens], cnd = st.cond;
+  const stimpNow = cnd ? cnd.stimp : gs.stimp;
+  if (putting) effect = `${lie === GREEN ? "" : "Off the green \u00B7 "}${cnd && cnd.stimp !== gs.stimp ? (cnd.wet ? "Wet" : "Lightning") : gs.label} greens, stimp ${stimpNow}`;
   else {
     const name = CLUBS[club][0];
     let m = (SURFACE[lie] || SURFACE[0])[3];
@@ -1538,6 +1554,8 @@ function drawInfoStack() {
       if (yds >= 1) effect = `${side > 0 ? "Pulls left" : "Pushes right"} ~${yds} yd${yds === 1 ? "" : "s"}` + (effect.startsWith("Clean") ? "" : ` \u00B7 ${effect.replace(/^About /, "").replace(/^Less spin: about /, "").replace(/, runs out$/, "").replace(/ less distance$/, " shorter")}`);
     }
   }
+  if (!putting && p.mud && lie !== TEE && lie !== GREEN && !leonNow())
+    effect = `Mud ball (${p.mud > 0 ? "left" : "right"} side): it'll squirt ${p.mud > 0 ? "right" : "left"}, a little shorter`;
   if (leonNow()) effect = "Leon Mode: a worm burner, about 150 yds";
   const nm = lie !== null ? TERRAIN_NAMES[lie] : "-";
   text(nm, x + 28, yLie + 4, WHITE, FONT(9.5));
@@ -2149,7 +2167,9 @@ const DIFF_NAMES = { any: "each player picks", wuss: "Wuss", normal: "Normal", b
 $("tour-wind").innerHTML = $("lobby-wind").innerHTML;
 $("tour-greens").innerHTML = $("lobby-greens").innerHTML;
 $("tour-firm").innerHTML = $("lobby-firm").innerHTML;
-{ const c = savedSettings(); $("tour-wind").value = c.wind; $("tour-greens").value = c.greens; $("tour-firm").value = c.firmness; }
+$("tour-weather").innerHTML = $("lobby-weather").innerHTML;
+$("tour-weather").onchange = () => weatherLocks("tour");
+{ const c = savedSettings(); $("tour-wind").value = c.wind; $("tour-greens").value = c.greens; $("tour-firm").value = c.firmness; $("tour-weather").value = c.weather; weatherLocks("tour"); }
 
 function showTourScreen() {
   S.mode = "title";
@@ -2229,7 +2249,7 @@ $("btn-tour-open").onclick = () => {
 };
 $("tour-code").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btn-tour-open").click(); });
 $("btn-tour-create").onclick = () => {
-  const settings = { wind: $("tour-wind").value, greens: $("tour-greens").value, firmness: $("tour-firm").value };
+  const settings = { weather: $("tour-weather").value, wind: $("tour-wind").value, greens: $("tour-greens").value, firmness: $("tour-firm").value };
   connect().emit("t-create", { name: $("tour-name").value, course: $("tour-course").value, settings, difficulty: $("tour-diff").value }, (r) => {
     if (!r.ok) { $("tour-msg").textContent = r.error; return; }
     localStorage.setItem(TOUR_KEYS, JSON.stringify({ ...tourKeys(), [r.tournament.code]: r.hostKey }));

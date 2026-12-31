@@ -28,6 +28,40 @@ export const GREEN_FIRMNESS = {
   firm:   { label: "Firm",   give: 0.75 },
 };
 
+// Weather.  Rain: wet turf (the ball plugs and stops, greens play slower and softer) and mud
+// balls: a ball that lands in the fairway or rough may pick up mud, and the next full shot
+// with it curves away from the mud.  A ball on the green is marked and cleaned.
+// Links Misery: tournament conditions on a seaside links that change hole to hole: lightning
+// quick, firm greens (stimp 14.5-16.5), gale-force wind, and squalls of rain that blow
+// through on some holes (wet turf, softer greens, mud balls).  It overrides the wind, green
+// speed and firmness picks.
+export const WEATHER = {
+  dry:    { label: "Dry" },
+  rain:   { label: "Rain (mud balls)" },
+  misery: { label: "Links Misery" },
+};
+const MISERY_WIND = [20, 22, 25, 27, 30, 32, 35, 38, 40, 45];
+export const stimpMu = (stimp) => 0.55 / stimp;   // the green speeds' rolling friction, from the stimp
+// The conditions on one hole, drawn with rand() (the game's per-hole condition random, so a
+// tournament's holes play the same for everyone).
+export function holeConditions(settings, rand) {
+  const s = cleanSettings(settings);
+  if (s.weather === "misery") {
+    const wet = rand() < 0.35;
+    const stimp = Math.round((wet ? 13.5 + rand() * 1.5 : 14.5 + rand() * 2) * 2) / 2;
+    const windMph = MISERY_WIND[Math.floor(rand() * MISERY_WIND.length)];
+    return { wet, stimp, greenMu: stimpMu(stimp), greenGive: wet ? 1.0 : 0.6, windMph,
+             label: `${wet ? "Rain squall" : "Dry and hard"} · wind ${windMph} mph · stimp ${stimp}` };
+  }
+  const g = GREEN_SPEEDS[s.greens], give = GREEN_FIRMNESS[s.firmness].give, choices = WIND_LEVELS[s.wind].mph;
+  const windMph = choices[Math.floor(rand() * choices.length)];
+  if (s.weather === "rain") {
+    const stimp = Math.max(6, g.stimp - 1.5);
+    return { wet: true, stimp, greenMu: stimpMu(stimp), greenGive: give * 1.25, windMph, label: "Rain" };
+  }
+  return { wet: false, stimp: g.stimp, greenMu: g.mu, greenGive: give, windMph, label: "" };
+}
+
 // Mulligans: replay your last shot as if it never happened.
 // perHole / perRound = how many each player gets (Infinity = no limit).
 export const MULLIGAN_RULES = {
@@ -76,7 +110,7 @@ export function holeOrder(settings, n) {
 export const LEON_MODE = { on: { label: "On" }, off: { label: "Off" } };
 export const LEON_CLUB = "Ping Beryllium Copper 5 iron";
 
-export const DEFAULT_SETTINGS = { wind: "normal", greens: "medium", firmness: "medium", mulligans: "off", scoring: "stroke", tapins: "off", holes: "all", picked: [], tees: "back", leon: "on" };
+export const DEFAULT_SETTINGS = { wind: "normal", greens: "medium", firmness: "medium", mulligans: "off", scoring: "stroke", tapins: "off", holes: "all", picked: [], tees: "back", leon: "on", weather: "dry" };
 
 export function cleanSettings(s = {}) {
   s = s || {};
@@ -89,10 +123,13 @@ export function cleanSettings(s = {}) {
            holes: HOLE_SETS[s.holes] ? s.holes : DEFAULT_SETTINGS.holes,
            tees: typeof s.tees === "string" && /^[a-z]{2,12}$/.test(s.tees) ? s.tees : "back",
            leon: s.leon === "off" ? "off" : "on",
+           weather: WEATHER[s.weather] ? s.weather : "dry",
            picked: [...new Set((Array.isArray(s.picked) ? s.picked : []).map(Number).filter(h => Number.isInteger(h) && h >= 1 && h <= 36))].sort((a, b) => a - b) };
 }
 export const describeSettings = (s, withMulligans = true) =>
-  `Wind: ${WIND_LEVELS[s.wind].label} \u00B7 Greens: ${GREEN_SPEEDS[s.greens].label} (stimp ${GREEN_SPEEDS[s.greens].stimp}), ${GREEN_FIRMNESS[s.firmness || "medium"].label.toLowerCase()}` +
+  (s.weather === "misery" ? "Links Misery: gales, stimp 14.5+ greens, squalls, changing every hole"
+   : `Wind: ${WIND_LEVELS[s.wind].label} \u00B7 Greens: ${GREEN_SPEEDS[s.greens].label} (stimp ${GREEN_SPEEDS[s.greens].stimp}), ${GREEN_FIRMNESS[s.firmness || "medium"].label.toLowerCase()}` +
+     (s.weather === "rain" ? " \u00B7 Rain, mud balls" : "")) +
   (withMulligans ? ` \u00B7 Mulligans: ${s.mulligans === "off" ? "none" : MULLIGAN_RULES[s.mulligans].label.toLowerCase()}` : "") +
   (s.scoring === "skins" ? " \u00B7 Skins game" : s.scoring === "match" ? " \u00B7 Match play" : "") +
   (TAP_INS[s.tapins] && s.tapins !== "off" ? ` \u00B7 Tap-ins inside ${s.tapins} ft` : "") +

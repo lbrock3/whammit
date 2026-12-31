@@ -93,6 +93,16 @@ export const TURF = {
   [CART]:    { give: 0.70, rest: 0.95, slide: 0.22, roll: 0.045 },   // concrete: a big bounce and a long run
 };
 const turfOf = (t) => TURF[t] || TURF[ROUGH];
+// Rain (hole.wet): soft, wet turf off the greens takes more of the ball's speed when it lands,
+// bounces it less and stops it sooner; the greens' wet speed and softness come from the stimp
+// and greenGive the game sets.
+const WET = new Map();
+const turfAt = (t, hole) => {
+  const d = turfOf(t);
+  if (!hole || !hole.wet || t === GREEN || t === CART) return d;
+  if (!WET.has(d)) WET.set(d, { give: d.give * 1.25, rest: d.rest * 0.75, slide: d.slide * 1.15, roll: d.roll === null ? null : d.roll * 1.6 });
+  return WET.get(d);
+};
 // extra rolling resistance (fraction of g per yd/s above PLOW_FROM) for a ball that
 // arrived from the air; putts never plow, so the stimp alone sets their speed
 export const ROLLING = { plow: 0.6, from: 2.5 };
@@ -157,8 +167,14 @@ export const TRAJ = {
   "-1": { name: "Low", launch: 0.72, spin: 0.75, carry: 0.94 },
   "0": { name: "Normal", launch: 1, spin: 1, carry: 1 },
   "1": { name: "High", launch: 1.25, spin: 1.15, carry: 0.98 },
+  // the punch (irons and wedges): ball back in the stance, hands ahead, a three-quarter
+  // swing - it comes out about half as high with little spin, stays under the wind and
+  // branches, and lands running
+  "-2": { name: "Punch", launch: 0.5, spin: 0.55, carry: 0.8 },
 };
-export const cleanTraj = (t) => (t === -1 || t === 1 ? t : [-1, 1].includes(Math.round(Number(t))) ? Math.round(Number(t)) : 0);
+export const PUNCH = -2, IRON_MIN = 4;   // the 3 iron (club 4) through the lob wedge
+export const punchOk = (club) => club >= IRON_MIN && club < FIRST_PUTTER;
+export const cleanTraj = (t) => { const r = Math.round(Number(t)); return [-2, -1, 1].includes(r) ? r : 0; };
 export const trajCarry = (t) => TRAJ[String(cleanTraj(t))].carry;
 
 // Each club: carry as a function of ball speed (spin scales with speed, launch stays put),
@@ -265,6 +281,7 @@ export const HOOK = -2, SLICE = 4, FLOP = 5, WEDGE_MIN = 11;   // flops: pitchin
 export const curveOf = (shape) => shape === SLICE ? 3.6 : shape === HOOK ? -4.4 : Math.max(-1, Math.min(1, Math.round(shape) || 0));
 export const SHAPE_START = 1.8, SHAPE_TILT = 0.13;
 export const SIDEHILL = 1.6, SIDEHILL_START = 0.36;
+export const MUD_TILT = 0.2;   // spin-axis tilt (rad) from a full mud ball: about a slice's worth on a long iron
 // the lie's slope square to the aim (rise per yard to the right; + = ball above your feet) and
 // along it (+ = uphill), capped at 15%
 export function sideSlope(hole, x, y, yaw) {
@@ -288,7 +305,10 @@ export function launchFor(club, accuracy, shape = 0) {
   return { start, tilt };
 }
 
-export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed = 0, shape = 0, traj = 0) {
+// mud: a mud ball (rain), -1..1: the side the mud is on; the ball curves away from it
+// (+ = mud on the left, it moves right) and flies a little shorter.  Ignored for putts and
+// off the tee or green, where the ball is clean.
+export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed = 0, shape = 0, traj = 0, mud = 0) {
   const rng = makeRng(seed);
   const res = { path: [], end: null, outcome: "ok", penalty: 0, carry: 0, total: 0, lie: null, hitTree: false };
   const [sx, sy] = start;
@@ -303,11 +323,14 @@ export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed
   if (shape === 2 || shape === FLOP) traj = 0;        // a chip or a flop has its own flight
   if (shape === FLOP && club < WEDGE_MIN) shape = 0;
   traj = cleanTraj(traj);
+  if (traj === PUNCH && !punchOk(club)) traj = -1;
   const tab = clubTable(traj)[club];
+  if (lie === TEE || lie === GREEN) mud = 0;
+  mud = Math.max(-1, Math.min(1, Number(mud) || 0));
   let [spinMult, dLaunch, jitter, mult] = lieOf(lie);
   const explode = lie === SAND && (name === "S Wedge" || name === "L Wedge");
   if (explode) { mult = 0.85; spinMult = 0.55; dLaunch = 4; }
-  const pwr = Math.max(0.02, power * mult * (1 + rng.uniform(-jitter, jitter)));
+  const pwr = Math.max(0.02, power * mult * (1 - 0.05 * Math.abs(mud)) * (1 + rng.uniform(-jitter, jitter)));
   // Links 386's Chip: a short, low, punchy swing - the meter runs the same, but a full chip
   // only goes a third of the club's speed, launches lower and spins less, so it lands and runs.
   // Pick the distance with the club (a lob wedge chip barely rolls, a 7 iron chip runs).
@@ -332,6 +355,7 @@ export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed
     tilt -= SIDEHILL * side;
     off -= SIDEHILL_START * side;
   }
+  if (mud) { tilt += MUD_TILT * mud * (chip || flop ? 0.4 : 1); off += 0.012 * mud; }
   const ca = Math.cos(off), sa = Math.sin(off);
   const aim = [ax * ca + ay * sa, -ax * sa + ay * ca];
   const ground = (x, y) => hole.inside(sx + x, sy + y) ? hole.heightAt(sx + x, sy + y) : -50;
@@ -533,7 +557,7 @@ function afterLanding(hole, res, land, vel, start, wb) {
   }
   for (let bounces = 0; ; bounces++) {
     const ter = hole.terrainAt(x, y);
-    const turf = turfOf(ter);
+    const turf = turfAt(ter, hole);
     const n = normalAt(hole, x, y);
     const out = penner([vx, vy, vz], n, wb, turf, ter === GREEN ? greenGive(hole) : 1);
     [vx, vy, vz] = out.v; wb = out.wb;
@@ -577,7 +601,7 @@ function roll(hole, res, x, y, vx, vy, start, wx = null, wy = null, plow = false
       res.total = Math.hypot(x - start[0], y - start[1]);
       return;
     }
-    const turf = turfOf(ter);
+    const turf = turfAt(ter, hole);
     // Rolling resistance: the stimp (greens) or the turf's own value, plus "plowing" for a
     // ball that came down from the air and is still running fast: it digs into the grass,
     // so approach shots release a few yards, as in Links 2001.
