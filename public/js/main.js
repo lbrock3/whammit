@@ -1,6 +1,6 @@
 // Just Tap It In browser client.
 import { Course, useTees, GREEN, FRINGE, SAND, TEE, TERRAIN_NAMES, BASE_COLORS } from "/shared/course.js";
-import { CLUBS, PUTTER, DEVASTATOR, DOUBLE_BOOST, devBoost, TRAJ, trajCarry, SURFACE, suggestClub, suggestClubFor, suggestPutter, sideSlope, upSlope, isPutter, putterReach, simulateShot, PUNCH, punchOk } from "/shared/physics.js";
+import { CLUBS, PUTTER, DEVASTATOR, DOUBLE_BOOST, devBoost, TRAJ, trajCarry, SURFACE, lieFor, lieName, suggestClub, suggestClubFor, suggestPutter, sideSlope, upSlope, isPutter, putterReach, simulateShot, PUNCH, punchOk } from "/shared/physics.js";
 import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, WEATHER, holeConditions, MULLIGAN_RULES, SCORING, TAP_INS, HOLE_SETS, cleanSettings, describeSettings, mulligansLeft, skinsResult, matchResult } from "/shared/settings.js";
 import { findPuttLine } from "/shared/puttline.js";
 import { planDrive } from "/shared/drive_plan.js";
@@ -1552,13 +1552,13 @@ function drawInfoStack() {
   if (putting) effect = `${lie === GREEN ? "" : "Off the green \u00B7 "}${cnd && cnd.stimp !== gs.stimp ? (cnd.wet ? "Wet" : "Lightning") : gs.label} greens, stimp ${stimpNow}`;
   else {
     const name = CLUBS[club][0];
-    let m = (SURFACE[lie] || SURFACE[0])[3];
+    let m = lieFor(lie, S.hole)[3];
     const explode = lie === SAND && (name === "S Wedge" || name === "L Wedge");
     if (explode) m = 0.85;
     const less = `about ${Math.round((1 - m) * 100)}% shorter`;
     effect = m >= 0.999 ? "Clean lie, full distance and spin"
       : explode ? `Explosion shot, ${less}`
-      : (SURFACE[lie] || SURFACE[0])[0] < 0.9 ? `Less spin: ${less}, runs out` : `About ${Math.round((1 - m) * 100)}% less distance`;
+      : lieFor(lie, S.hole)[0] < 0.9 ? `Less spin: ${less}, runs out` : `About ${Math.round((1 - m) * 100)}% less distance`;
   }
   // the slope of the lie, against the aim: ball above or below the feet, uphill or downhill
   let slopeTag = "";
@@ -1577,7 +1577,7 @@ function drawInfoStack() {
   if (!putting && p.mud && lie !== TEE && lie !== GREEN && !leonNow())
     effect = `Mud ball (${p.mud > 0 ? "left" : "right"} side): it'll squirt ${p.mud > 0 ? "right" : "left"}, a little shorter`;
   if (leonNow()) effect = "Leon Mode: a worm burner, about 150 yds";
-  const nm = lie !== null ? TERRAIN_NAMES[lie] : "-";
+  const nm = lie !== null ? lieName(lie, S.hole) : "-";
   text(nm, x + 28, yLie + 4, WHITE, FONT(9.5));
   if (slopeTag) text(slopeTag, x + 28 + textW(nm, FONT(9.5)) + 6, yLie + 5, GOLD, FONT(7.5));
   text(effect, x + 28, yLie + 15, SUB, FONT(7, false));

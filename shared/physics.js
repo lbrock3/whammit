@@ -18,7 +18,7 @@
 //    spins back) followed by rolling resistance set by the turf; greens use
 //    the stimpmeter.  Slopes pull the ball the whole way.
 
-import { ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, CART, HEATHER, makeRng } from "./course.js";
+import { ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, CART, HEATHER, TERRAIN_NAMES, makeRng } from "./course.js";
 
 export const G = 10.73;                 // yd/s^2
 const DT = 1 / 90;                      // output sample spacing (s)
@@ -79,7 +79,14 @@ export const SURFACE = {
   [SAND]: [0.70, 2.0, 0.05, 0.68], [CART]: [1.00, 0, 0.010, 1.00],
   [HEATHER]: [0.55, 4.0, 0.10, 0.58],   // waist-high heather: you hack it out, short and wild
 };
-const lieOf = (t) => SURFACE[t] || SURFACE[ROUGH];
+// Augusta National's "second cut" (a course with rough: "second_cut"): perennial ryegrass mown at
+// 1 3/8 in, a fairway height plus an inch.  A mild lie: some grass gets between face and ball, so
+// a little less spin (a flyer that runs out) and a touch less control, but nearly full distance.
+export const SECOND_CUT = [0.82, 0.6, 0.02, 0.96];
+const secondCut = (t, hole) => t === ROUGH && hole && hole.rough === "second_cut";
+export const lieFor = (t, hole = null) => secondCut(t, hole) ? SECOND_CUT : (SURFACE[t] || SURFACE[ROUGH]);
+export const lieName = (t, hole = null) => secondCut(t, hole) ? "Second cut" : TERRAIN_NAMES[t];
+const lieOf = lieFor;
 
 // Turf, per surface: Penner contact-angle scale (give), restitution scale, sliding friction,
 // rolling resistance (fraction of g).  Greens take their rolling resistance from the stimp.
@@ -94,13 +101,15 @@ export const TURF = {
   [CART]:    { give: 0.70, rest: 0.95, slide: 0.22, roll: 0.045 },   // concrete: a big bounce and a long run
   [HEATHER]: { give: 2.60, rest: 0.30, slide: 0.85, roll: 0.75 },   // the ball dies where it lands
 };
-const turfOf = (t) => TURF[t] || TURF[ROUGH];
+// the second cut is short and even: firmer than ordinary rough, the ball bounces and runs more
+const SECOND_CUT_TURF = { give: 1.50, rest: 0.70, slide: 0.42, roll: 0.15 };
+const turfOf = (t, hole) => secondCut(t, hole) ? SECOND_CUT_TURF : (TURF[t] || TURF[ROUGH]);
 // Rain (hole.wet): soft, wet turf off the greens takes more of the ball's speed when it lands,
 // bounces it less and stops it sooner; the greens' wet speed and softness come from the stimp
 // and greenGive the game sets.
 const WET = new Map();
 const turfAt = (t, hole) => {
-  const d = turfOf(t);
+  const d = turfOf(t, hole);
   if (!hole || !hole.wet || t === GREEN || t === CART) return d;
   if (!WET.has(d)) WET.set(d, { give: d.give * 1.25, rest: d.rest * 0.75, slide: d.slide * 1.15, roll: d.roll === null ? null : d.roll * 1.6 });
   return WET.get(d);
@@ -235,7 +244,7 @@ function speedFrac(club, power, traj = 0) {
 
 export function suggestClub(dist, lie, hasDevastator = false, hole = null) {
   if (lie === GREEN) return suggestPutter(dist, hole);
-  const mult = lieOf(lie)[3];
+  const mult = lieOf(lie, hole)[3];
   let best = null;
   for (let i = 0; i < FIRST_PUTTER; i++) {
     if ((i === DRIVER || i === DEVASTATOR) && lie !== TEE) continue;
@@ -329,7 +338,7 @@ export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed
   const tab = clubTable(traj)[club];
   if (lie === TEE || lie === GREEN) mud = 0;
   mud = Math.max(-1, Math.min(1, Number(mud) || 0));
-  let [spinMult, dLaunch, jitter, mult] = lieOf(lie);
+  let [spinMult, dLaunch, jitter, mult] = lieOf(lie, hole);
   const explode = lie === SAND && (name === "S Wedge" || name === "L Wedge");
   if (explode) { mult = 0.85; spinMult = 0.55; dLaunch = 4; }
   const pwr = Math.max(0.02, power * mult * (1 - 0.05 * Math.abs(mud)) * (1 + rng.uniform(-jitter, jitter)));

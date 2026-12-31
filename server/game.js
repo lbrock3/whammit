@@ -3,7 +3,7 @@
 
 import { useTees, Course, TERRAIN_NAMES, FAIRWAY, FRINGE, ROUGH, STRAW, GREEN } from "../shared/course.js";
 import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, TAP_INS, holeConditions, holeOrder, cleanSettings, DEFAULT_SETTINGS, mulligansLeft, LEON_CLUB, matchResult } from "../shared/settings.js";
-import { simulateShot, shotToWire, MPH, CLUBS, DEVASTATOR, DRIVER, isPutter, devBoost, cleanTraj, PUNCH, punchOk } from "../shared/physics.js";
+import { simulateShot, shotToWire, MPH, CLUBS, DEVASTATOR, DRIVER, isPutter, devBoost, cleanTraj, PUNCH, punchOk, lieName } from "../shared/physics.js";
 
 export const MAX_STROKES = 10;
 const LEON_IRON = CLUBS.findIndex(c => c[0] === "5 Iron");
@@ -266,7 +266,7 @@ export class Game {
     }
     else if (p.strokes >= MAX_STROKES) { p.holed = true; p.pickedUp = true; p.strokes = MAX_STROKES; msg = "Picked up"; }
     const out = { pid, club, power, accuracy, rawAccuracy: rawAcc, yaw, shape, traj, result: shotToWire(res), scoreMsg: msg, tapIn, leon: leon ? LEON_CLUB : undefined,
-                  lieName: res.lie !== null && res.lie !== undefined ? TERRAIN_NAMES[res.lie] : "",
+                  lieName: res.lie !== null && res.lie !== undefined ? lieName(res.lie, h) : "",
                   toPin: Math.round(this.dist(p) * 10) / 10 };
     this.advanceTurn();
     return out;

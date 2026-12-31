@@ -219,9 +219,10 @@ export function useTees(hole, set) {
 const sstepC = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 export class Hole {
-  constructor(spec, number, seed, { colors = true, raw = null, links = false } = {}) {
+  constructor(spec, number, seed, { colors = true, raw = null, links = false, rough = null } = {}) {
     this.spec = spec;
     this.links = links;   // a seaside links: open dunes beyond the holes, no woods, links colours
+    this.rough = rough;   // "second_cut": Augusta's short, even ryegrass rough (a mild lie)
     this.number = number;
     this.par = spec.par;
     this.name = spec.name || "";
@@ -556,7 +557,7 @@ export class Course {
     if (!this._holes.has(i)) {
       const s = this.holeSpecs[i];
       if (s.height_u16_z && !this._raw.has(i)) throw new Error("call course.prepare() first");
-      this._holes.set(i, new Hole(s, i + 1, this.seed, { colors: this.colors, raw: this._raw.get(i), links: !!this.spec.links }));
+      this._holes.set(i, new Hole(s, i + 1, this.seed, { colors: this.colors, raw: this._raw.get(i), links: !!this.spec.links, rough: this.spec.rough || null }));
     }
     return this._holes.get(i);
   }
