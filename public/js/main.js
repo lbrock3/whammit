@@ -1197,6 +1197,25 @@ function relScore(st, p) {
   return p.scores.reduce((a, b) => a + b, 0) - st.pars.slice(0, p.scores.length).reduce((a, b) => a + b, 0);
 }
 
+// Rain falling across the view: thin slanted streaks, blown with the wind, moving every frame
+function drawRain() {
+  const t = performance.now() / 1000, wind = (S.state && S.state.wind) || [0, 0];
+  const slant = Math.max(-0.5, Math.min(0.5, (wind[0] * Math.cos(S.viewYaw || 0) - wind[1] * Math.sin(S.viewYaw || 0)) * 0.04)) + 0.12;
+  ctx.save();
+  ctx.fillStyle = "rgba(70,78,90,0.10)"; ctx.fillRect(0, 0, SW, VH);   // the gloom
+  ctx.strokeStyle = "rgba(210,220,232,0.35)"; ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let i = 0; i < 160; i++) {
+    const a = Math.sin(i * 12.9898) * 43758.5453, b = Math.sin(i * 78.233) * 12543.123;
+    const fx = a - Math.floor(a), fy = b - Math.floor(b), sp = 0.9 + 0.6 * fx, len = 9 + 9 * fy;
+    const y = ((fy * VH + t * 520 * sp) % (VH + 40)) - 20;
+    const x = ((fx * SW + y * slant) % SW + SW) % SW;
+    ctx.moveTo(x, y); ctx.lineTo(x + len * slant, y + len);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
 function draw() {
   S.buttons = [];
   S.hud = [];
@@ -1210,6 +1229,7 @@ function draw() {
   const st = S.state;
   if (S.view) ctx.drawImage(S.view, 0, 0, SW, VH);
   else { ctx.fillStyle = "#285028"; ctx.fillRect(0, 0, SW, SH); }
+  if (S.view && S.hole && S.hole.wet) drawRain();
   if (st && S.hole && S.cam) {
     drawAimMarker();
     drawPuttLine();

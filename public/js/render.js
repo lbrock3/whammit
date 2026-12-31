@@ -6,7 +6,8 @@ import { photoPic } from "./photos.js";
 import { prepareScenery, sceneryGround, drawScenery } from "./scenery.js";
 import { RES, GREEN, FRINGE, WATER, SAND, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, JMAPLE, NPINE, PHOTO, makeRng, valueNoise } from "/shared/course.js";
 
-const HAZE = [168, 188, 204];
+const DRY_HAZE = [168, 188, 204], WET_HAZE = [140, 146, 152];
+const HAZE = DRY_HAZE.slice();   // set for each render: grey murk when it's raining
 const WOODS = [30, 66, 30];
 const DUNES = [128, 138, 84];   // marram grass beyond a links' holes
 
@@ -143,7 +144,7 @@ export class Renderer {
     this.zbuf = new Float32Array(W * H);
   }
 
-  _makeSky() {
+  _makeSky(wet = false) {
     const w = 2048, h = 2 * this.H, H = this.H;
     const rng = makeRng(7);
     const n1 = valueNoise(h, w, 48, rng), n2 = valueNoise(h, w, 16, rng);
@@ -151,20 +152,25 @@ export class Renderer {
     const sky = new Uint8ClampedArray(w * h * 3);
     for (let y = 0; y < h; y++) {
       const t = Math.pow(Math.min(1, y / H), 1.3);
-      const base = [58 + (176 - 58) * t, 104 + (204 - 104) * t, 196 + (232 - 196) * t];
-      const fade = Math.max(0, Math.min(1, 1.2 - t * 1.6));
+      const base = wet ? [96 + (150 - 96) * t, 100 + (156 - 100) * t, 112 + (162 - 112) * t]   // rain: a low grey overcast
+                       : [58 + (176 - 58) * t, 104 + (204 - 104) * t, 196 + (232 - 196) * t];
+      const fade = wet ? 0.8 : Math.max(0, Math.min(1, 1.2 - t * 1.6));
       for (let x = 0; x < w; x++) {
         const i = y * w + x;
         const c = Math.max(0, Math.min(1, (n1[i] + 0.5 * n2[i] - 0.55) * 2.5)) * fade;
         const d = (bayer[(y & 3) * 4 + (x & 3)] / 16 - 0.5) * 6;
-        for (let k = 0; k < 3; k++) sky[i * 3 + k] = base[k] * (1 - c) + 250 * c + d;
+        for (let k = 0; k < 3; k++) sky[i * 3 + k] = wet ? base[k] * (1 - 0.25 * c) + 128 * 0.25 * c + d : base[k] * (1 - c) + 250 * c + d;
       }
     }
+    if (wet) { this.wetSky = sky; return; }
     this.sky = sky; this.skyW = w;
   }
 
   render(hole, cam) {
     const { W, H, S, zs, fog } = this;
+    HAZE.splice(0, 3, ...(hole.wet ? WET_HAZE : DRY_HAZE));
+    if (hole.wet && !this.wetSky) this._makeSky(true);
+    const sky = hole.wet ? this.wetSky : this.sky;
     const rgba = this.rgba, zbuf = this.zbuf;
     const hm = hole.height, colors = hole.colors, rows = hole.rows, cols = hole.cols;
     if (this._scenHole !== hole) { this.scen = prepareScenery(hole); this._scenHole = hole; }
@@ -224,7 +230,7 @@ export class Renderer {
       for (let y = 0; y < ybuf; y++) {
         const sr = Math.min(2 * this.H - 1, Math.max(0, y + skyShift));
         const si = (sr * this.skyW + sc) * 3, q = (y * W + c) * 4;
-        let R = this.sky[si], G = this.sky[si + 1], B = this.sky[si + 2];
+        let R = sky[si], G = sky[si + 1], B = sky[si + 2];
         if (!hole.links && y > cam.horizon - band && y <= cam.horizon + 2) { R = R * 0.35 + 70 * 0.65; G = G * 0.35 + 100 * 0.65; B = B * 0.35 + 92 * 0.65; }
         rgba[q] = R; rgba[q + 1] = G; rgba[q + 2] = B; rgba[q + 3] = 255;
         zbuf[y * W + c] = 1e9;

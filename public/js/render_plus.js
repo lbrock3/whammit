@@ -27,7 +27,8 @@ const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)
 // sun: from the left and a little behind the golfer, 38 degrees up
 const SUN_EL = 38 * Math.PI / 180, SUN_AZ = Math.atan2(-0.8, -0.45);   // direction the light comes FROM (x, y)
 const SUN = [Math.cos(SUN_EL) * Math.cos(SUN_AZ), Math.cos(SUN_EL) * Math.sin(SUN_AZ), Math.sin(SUN_EL)];
-const HAZE = [178, 199, 214];
+const DRY_HAZE = [178, 199, 214], WET_HAZE = [146, 152, 158];
+const HAZE = DRY_HAZE.slice();   // set for each render: grey murk when it's raining
 
 const ALBEDO = {
   [ROUGH]: [50, 102, 38], [FAIRWAY]: [84, 150, 56], [GREEN]: [92, 168, 68], [SAND]: [226, 212, 168],
@@ -301,6 +302,8 @@ export class RendererPlus {
 
   render(hole, cam) {
     if (this.hole !== hole) this.prepare(hole);
+    const wet = !!hole.wet, dim = wet ? 0.8 : 1;   // rain: an overcast sky and flatter, darker light
+    HAZE.splice(0, 3, ...(wet ? WET_HAZE : DRY_HAZE));
     const { W, H, S, zs, rgba, zbuf, alb, light } = this;
     const hm = hole.height, rows = hole.rows, cols = hole.cols;
     const t0 = performance.now();
@@ -341,7 +344,7 @@ export class RendererPlus {
             const amp = (1 - z / 90) * (t === SAND ? 0.08 : t === STRAW ? 0.22 : t === GREEN ? 0.07 : 0.16);
             m *= 1 + amp * (vnoise(px * 6, py * 6) * 0.6 + vnoise(px * 17, py * 17) * 0.4 - 0.5) * 2;
           }
-          m *= L;
+          m *= L * dim;
           R *= m; G *= m; B *= m;
           }
         } else if (this.scen && (sg = sceneryGround(this.scen, px, py, h))) {
@@ -396,7 +399,15 @@ export class RendererPlus {
         const e = Math.atan((cam.horizon - y) / cam.f);
         const t = Math.max(0, e) / 0.6;
         let R = 200 - 135 * Math.min(1, t * 1.3), G = 218 - 100 * Math.min(1, t * 1.3), B = 232 - 32 * Math.min(1, t * 1.3);
-        if (e > 0.01) {
+        if (wet) {   // low, heavy rain clouds right across the sky, darker overhead, with ragged lighter patches
+          R = 150 - 50 * Math.min(1, t); G = 155 - 50 * Math.min(1, t); B = 162 - 46 * Math.min(1, t);
+          if (e > 0.005) {
+            const dist = 1 / Math.tan(e), cx = Math.sin(az) * dist * 3, cy = Math.cos(az) * dist * 3;
+            const n = fbm(cx * 0.12 + 7, cy * 0.12, 5), k = 0.8 + 0.35 * n;
+            const fade = sstep(0.0, 0.1, e);
+            R = R * (1 - fade) + R * k * fade; G = G * (1 - fade) + G * k * fade; B = B * (1 - fade) + B * k * fade;
+          }
+        } else if (e > 0.01) {
           const dist = 1 / Math.tan(e);
           const cx = Math.sin(az) * dist * 3, cy = Math.cos(az) * dist * 3;
           const d = sstep(0.5, 0.78, fbm(cx * 0.18 + 3, cy * 0.18, 5));
