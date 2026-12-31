@@ -531,6 +531,7 @@ export class Course {
       const s = this.holeSpecs[i];
       if (s.height_u16_z && !this._raw.has(i)) throw new Error("call course.prepare() first");
       this._holes.set(i, new Hole(s, i + 1, this.seed, { colors: this.colors, raw: this._raw.get(i) }));
+      this._holes.get(i).links = !!this.spec.links;   // a seaside links: open dunes beyond the holes, no woods
     }
     return this._holes.get(i);
   }

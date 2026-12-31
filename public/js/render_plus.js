@@ -285,7 +285,7 @@ export class RendererPlus {
     const oakShare = woody.length ? woody.filter(t => t[4] === OAK).length / woody.length : 0.15;
     const local = woody.filter(t => t[4] === SPRUCE || t[4] === MAPLE || t[4] === NPINE).length > woody.length * 0.1;   // courses with their own tree mix
     const BAND = 26, area = (hole.W + 2 * BAND) * (hole.L + 2 * BAND) - hole.W * hole.L;
-    for (let k = 0; k < area / 26; k++) {
+    for (let k = 0; k < (hole.links ? 0 : area / 26); k++) {   // a links has no woods around it
       const x = rng.uniform(-BAND, hole.W + BAND), y = rng.uniform(-BAND, hole.L + BAND);
       const r1 = rng.random(), r2 = rng.random(), r3 = rng.random();
       if (x >= -1 && x <= hole.W + 1 && y >= -1 && y <= hole.L + 1) continue;
@@ -347,6 +347,13 @@ export class RendererPlus {
         } else if (this.scen && (sg = sceneryGround(this.scen, px, py, h))) {
           // the clubhouse grounds: lawn, parking, the pool deck
           R = sg.R * 0.92; G = sg.G * 0.92; B = sg.B * 0.92; h = sg.h;
+        } else if (hole.links) {
+          // open dunes beyond a links' holes: low lumpy ground in marram grass
+          const detail = Math.max(0, 1 - z / 700);
+          const cn = fbm(px * 0.05, py * 0.05, 3), fine = fbm(px * 0.5, py * 0.5, 2);
+          h += 2.5 * cn + 1.2 * Math.sin(px * 0.06) * Math.cos(py * 0.05);
+          const k = (0.78 + 0.3 * cn) * (1 + 0.12 * (fine - 0.5) * detail);
+          R = 132 * k; G = 140 * k; B = 86 * k;
         } else if (Math.hypot(Math.max(0, -px, px - hole.W), Math.max(0, -py, py - hole.L)) < this.BAND) {
           // forest floor under the trees just outside the hole
           const k = 0.5 + 0.35 * fbm(px * 0.4, py * 0.4, 3);

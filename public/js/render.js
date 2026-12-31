@@ -8,6 +8,7 @@ import { RES, GREEN, FRINGE, WATER, SAND, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MA
 
 const HAZE = [168, 188, 204];
 const WOODS = [30, 66, 30];
+const DUNES = [128, 138, 84];   // marram grass beyond a links' holes
 
 export class Camera {
   constructor(x, y, z, yaw, horizon, f) {
@@ -190,6 +191,12 @@ export class Renderer {
           R = colors[ci]; G = colors[ci + 1]; B = colors[ci + 2];
         } else if (scen && (sg = sceneryGround(scen, px, py, h))) {
           R = sg.R; G = sg.G; B = sg.B; h = sg.h;
+        } else if (hole.links) {   // open dunes and marram grass, not woods
+          h += 1.5 + 1.5 * Math.sin(px * 0.07) * Math.cos(py * 0.06) + 0.8 * Math.sin(px * 0.23 + py * 0.19);
+          let hash = Math.sin(px * 12.9898 + py * 78.233) * 43758.5453;
+          hash -= Math.floor(hash);
+          const m = 0.85 + 0.3 * hash;
+          R = DUNES[0] * m; G = DUNES[1] * m; B = DUNES[2] * m;
         } else {
           h += 13 + 4 * Math.sin(px * 0.21) * Math.cos(py * 0.17) + 2 * Math.sin(px * 0.9 + py * 0.7);
           let hash = Math.sin(px * 12.9898 + py * 78.233) * 43758.5453;
@@ -218,7 +225,7 @@ export class Renderer {
         const sr = Math.min(2 * this.H - 1, Math.max(0, y + skyShift));
         const si = (sr * this.skyW + sc) * 3, q = (y * W + c) * 4;
         let R = this.sky[si], G = this.sky[si + 1], B = this.sky[si + 2];
-        if (y > cam.horizon - band && y <= cam.horizon + 2) { R = R * 0.35 + 70 * 0.65; G = G * 0.35 + 100 * 0.65; B = B * 0.35 + 92 * 0.65; }
+        if (!hole.links && y > cam.horizon - band && y <= cam.horizon + 2) { R = R * 0.35 + 70 * 0.65; G = G * 0.35 + 100 * 0.65; B = B * 0.35 + 92 * 0.65; }
         rgba[q] = R; rgba[q + 1] = G; rgba[q + 2] = B; rgba[q + 3] = 255;
         zbuf[y * W + c] = 1e9;
       }
@@ -394,7 +401,7 @@ export function renderOverhead(hole, maxW, maxH, view = null) {
   const out = document.createElement("canvas");
   out.width = w; out.height = h;
   const ctx = out.getContext("2d");
-  ctx.fillStyle = "rgb(30,62,28)"; ctx.fillRect(0, 0, w, h);   // beyond the hole's edge: woods
+  ctx.fillStyle = hole.links ? "rgb(122,132,80)" : "rgb(30,62,28)"; ctx.fillRect(0, 0, w, h);   // beyond the hole's edge: woods (dunes on a links)
   ctx.imageSmoothingEnabled = true;
   const k = hole.cols / hole.W;   // source px per yard
   ctx.drawImage(src, V.x0 * k, (hole.L - V.y1) * k, vw * k, vh * k, 0, 0, w, h);
