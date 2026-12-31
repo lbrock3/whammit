@@ -322,7 +322,7 @@ export class RendererPlus {
         const k = r0 * cols + c0;
         const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
         let h = hm[k] * w00 + hm[k + 1] * w10 + hm[k + cols] * w01 + hm[k + cols + 1] * w11;
-        let R, G, B, wood = false, g0 = h, sg = null;
+        let R, G, B, wood = false, g0 = h, sg = null, sk = 0;
         if (inside) {
           const k3 = k * 3, kc = (k + cols) * 3;
           R = alb[k3] * w00 + alb[k3 + 3] * w10 + alb[kc] * w01 + alb[kc + 3] * w11;
@@ -350,6 +350,18 @@ export class RendererPlus {
         } else if (this.scen && (sg = sceneryGround(this.scen, px, py, h))) {
           // the clubhouse grounds: lawn, parking, the pool deck
           R = sg.R * 0.92; G = sg.G * 0.92; B = sg.B * 0.92; h = sg.h;
+        } else if (hole.links && (sk = hole.seaAt(px, py))) {
+          if (sk === 1) {   // the sea: sky reflected at a grazing angle, swell and a little foam
+            h = hole.spec.sea.z;
+            const down = (cam.z - h) / z, fres = Math.min(0.88, 0.14 + 0.75 * Math.exp(-down * 7));
+            const sw = vnoise(px * 0.08 + py * 0.03, py * 0.11), rip = 1 + 0.09 * (sw - 0.5) + (z < 120 ? 0.06 * (vnoise(px * 1.3, py * 2.9) - 0.5) : 0);
+            R = (30 * (1 - fres) + 190 * fres) * rip; G = (64 * (1 - fres) + 208 * fres) * rip; B = (82 * (1 - fres) + 226 * fres) * rip;
+            if (sw > 0.86 && z < 400) { R = G = B = 236; }
+          } else {          // the beach
+            h = Math.min(h, hole.spec.sea.z + 1.2) + 0.4 * vnoise(px * 0.2, py * 0.2);
+            const k = 0.9 + 0.12 * vnoise(px * 0.7, py * 0.7);
+            R = 222 * k; G = 206 * k; B = 168 * k;
+          }
         } else if (hole.links) {
           // open dunes beyond a links' holes: low lumpy ground in marram grass
           const detail = Math.max(0, 1 - z / 700);

@@ -191,12 +191,15 @@ export class Renderer {
         const c0 = gx | 0, r0 = gy | 0, tx = gx - c0, ty = gy - r0;
         const k = r0 * cols + c0;
         let h = (hm[k] * (1 - tx) + hm[k + 1] * tx) * (1 - ty) + (hm[k + cols] * (1 - tx) + hm[k + cols + 1] * tx) * ty;
-        let R, G, B, sg = null;
+        let R, G, B, sg = null, sk = 0;
         if (inside) {
           const ci = (Math.round(gy) * cols + Math.round(gx)) * 3;
           R = colors[ci]; G = colors[ci + 1]; B = colors[ci + 2];
         } else if (scen && (sg = sceneryGround(scen, px, py, h))) {
           R = sg.R; G = sg.G; B = sg.B; h = sg.h;
+        } else if (hole.links && (sk = hole.seaAt(px, py))) {   // the sea and the beach
+          if (sk === 1) { h = hole.spec.sea.z; R = 58; G = 104; B = 132; }
+          else { h = Math.min(h, hole.spec.sea.z + 1.2); R = 214; G = 198; B = 160; }
         } else if (hole.links) {   // open dunes and marram grass, not woods
           h += 1.5 + 1.5 * Math.sin(px * 0.07) * Math.cos(py * 0.06) + 0.8 * Math.sin(px * 0.23 + py * 0.19);
           let hash = Math.sin(px * 12.9898 + py * 78.233) * 43758.5453;
@@ -410,6 +413,16 @@ export function renderOverhead(hole, maxW, maxH, view = null) {
   ctx.fillStyle = hole.links ? "rgb(122,132,80)" : "rgb(30,62,28)"; ctx.fillRect(0, 0, w, h);   // beyond the hole's edge: woods (dunes on a links)
   ctx.imageSmoothingEnabled = true;
   const k = hole.cols / hole.W;   // source px per yard
+  if (hole.links && hole.spec.sea) {   // the sea and beach around a links hole on the map
+    const s = hole.spec.sea;
+    for (let r = 0; r < s.h; r++) for (let c = 0; c < s.w; c++) {
+      const v = s.map.charCodeAt(r * s.w + c) - 48; if (!v) continue;
+      const x = s.x0 + c * s.cell, y = s.y0 + r * s.cell;
+      if (x + s.cell < V.x0 || x > V.x1 || y + s.cell < V.y0 || y > V.y1) continue;
+      ctx.fillStyle = v === 1 ? "rgb(52,96,124)" : "rgb(210,194,152)";
+      ctx.fillRect((x - V.x0) * scale - 0.5, h - (y + s.cell - V.y0) * scale - 0.5, s.cell * scale + 1, s.cell * scale + 1);
+    }
+  }
   ctx.drawImage(src, V.x0 * k, (hole.L - V.y1) * k, vw * k, vh * k, 0, 0, w, h);
   const toPx = (x, y) => [(x - V.x0) * scale, h - (y - V.y0) * scale];
   for (const [x, y, , rad, kind] of hole.trees) {

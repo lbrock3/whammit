@@ -23,11 +23,13 @@ b=np.load('dtm10.npy');xs=np.unique(b[:,0]);ys=np.unique(b[:,1])
 G=np.full((len(ys),len(xs)),np.nan,np.float32)
 G[np.searchsorted(ys,b[:,1]),np.searchsorted(xs,b[:,0])]=b[:,2]
 # fill sea holes in the 10 m grid with the nearest value (only matters offshore)
-inv=~np.isfinite(G);_,(iy,ix)=ndimage.distance_transform_edt(inv,return_indices=True);G=G[iy,ix]
+inv=~np.isfinite(G);SEA=inv.astype(np.float32).copy();_,(iy,ix)=ndimage.distance_transform_edt(inv,return_indices=True);G=G[iy,ix]
 YY,XX=np.mgrid[0:H,0:W];ex=E0+XX+0.5;ny=N0+(H-1-YY)+0.5
 ci=(ex-xs[0])/10;ri=(ny-ys[0])/10
 coarse=ndimage.gaussian_filter(ndimage.map_coordinates(G,[ri,ci],order=3,mode="nearest").astype(np.float32),5)
 have=np.isfinite(lid)
+seam=ndimage.map_coordinates(SEA,[ri,ci],order=1,mode='nearest')>0.5
+print('sea share %.0f%%'%(100*seam.mean()))
 off=np.nanmedian(lid[have]-coarse[have]);print('10 m vs lidar offset %.2f m'%off)
 coarse+=off
 # blend: weight 1 deep inside the lidar, 0 beyond it, over 40 m
@@ -36,6 +38,7 @@ w=np.clip(d/40,0,1)
 dem=np.where(have,lid*w+coarse*(1-w),coarse)
 # small lidar holes (sand traps under water, etc.) were filled by the blend; keep sea at 0 or below
 dem=np.maximum(dem,-2)
+dem[seam&~have]=-1.0   # no ground in either model: the sea
 # to UTM 29N 1 m over the course box
 t=Transformer.from_crs(4326,32629,always_xy=True)
 x0,y0=t.transform(-6.650,55.188);x1,y1=t.transform(-6.598,55.214)

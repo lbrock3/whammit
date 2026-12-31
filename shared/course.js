@@ -228,6 +228,16 @@ export class Hole {
 
   idx(x, y) { return Math.floor(y * RES) * this.cols + Math.floor(x * RES); }
 
+  // What lies beyond the hole's edge on a seaside course: 1 the sea, 2 beach, 0 land
+  // (spec.sea: a coarse map of the surroundings, cell yds a cell, from tools/royal_portrush/life.py)
+  seaAt(x, y) {
+    const s = this.spec.sea;
+    if (!s) return 0;
+    const c = Math.floor((x - s.x0) / s.cell), r = Math.floor((y - s.y0) / s.cell);
+    if (c < 0 || r < 0 || c >= s.w || r >= s.h) return 0;
+    return s.map.charCodeAt(r * s.w + c) - 48;
+  }
+
   _generate(spec, rng) {
     const { rows, cols } = this;
     const N = rows * cols;
