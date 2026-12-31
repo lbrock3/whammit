@@ -4,7 +4,7 @@
 // tree sprites with mipmaps.  Like the classic renderer it draws one still
 // picture per shot, so it can afford the extra work.
 
-import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, CART, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, JMAPLE, NPINE, PHOTO, makeRng, greenRelief } from "/shared/course.js";
+import { RES, ROUGH, FAIRWAY, GREEN, SAND, WATER, TEE, FRINGE, STRAW, CART, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, JMAPLE, NPINE, PHOTO, PALM, makeRng, greenRelief } from "/shared/course.js";
 import { Renderer } from "./render.js";
 import { photoSprite } from "./photos.js";
 import { prepareScenery, sceneryGround, inClearing, drawScenery } from "./scenery.js";
@@ -79,6 +79,24 @@ function sprite(kind, variant) {
         clumps.push({ x: w / 2 + d * tr, y: ty + h * 0.03 * Math.abs(d) + N(h * 0.014), r: w * rng.uniform(0.05, 0.085), z: rng.uniform(0, 10) * (1 - Math.abs(d) * 0.5) });
       }
     }
+  } else if (kind === PALM) {    // sabal palm: a tall, slightly leaning bare trunk under a round head of drooping fronds
+    w = 150; h = 300;
+    const lean = N(6);
+    trunk = { x: w / 2 + lean, top: h * 0.2, w0: 9, w1: 8, branches: [] };
+    const cx = w / 2 + lean, cy = h * 0.2;
+    for (let f = 0; f < 26; f++) {                      // fronds: a stiff rib out from the crown, leaflets either side, tips drooping
+      const a = (f / 26) * Math.PI * 2 + N(0.12), len = w * rng.uniform(0.32, 0.44), up = Math.sin(a), ca = Math.cos(a);
+      for (let s = 0; s <= 26; s++) {
+        const t = s / 26, dx = ca * len * t, dy = -up * len * 0.3 * t + h * 0.15 * t * t;
+        const x = cx + dx, y = cy + dy, z = 6 - 4 * t + (up < 0 ? 3 : 0);
+        clumps.push({ x, y, r: w * 0.011, z: z + 0.5 });
+        if (s > 2) for (const side of [-1, 1]) {        // leaflets fan out and hang down
+          const lx = x - up * side * w * 0.035 * (1 - 0.5 * t), ly = y + ca * side * w * 0.02 + w * 0.025 * (0.4 + t);
+          clumps.push({ x: lx, y: ly, r: w * (0.016 - 0.007 * t), z });
+        }
+      }
+    }
+    for (let i = 0; i < 18; i++) clumps.push({ x: cx + N(w * 0.03), y: cy + h * 0.02 + Math.abs(N(h * 0.03)), r: w * rng.uniform(0.025, 0.04), z: 8 });   // the boot of old frond bases
   } else if (kind === NPINE) {   // small northern pine (white / red / Scots): open whorls of flat needle tufts on a short trunk
     w = 150; h = 210;
     trunk = { x: w / 2 + N(2), top: h * 0.04, w0: 9, w1: 3, branches: [] };
@@ -168,7 +186,8 @@ function sprite(kind, variant) {
       }
     }
   }
-  const base = kind === NPINE ? [[34, 68, 44], [30, 62, 40], [52, 82, 46]][variant]      // two white pines, one Scots
+  const base = kind === PALM ? [[70, 104, 46], [62, 98, 44], [84, 112, 52]][variant]
+    : kind === NPINE ? [[34, 68, 44], [30, 62, 40], [52, 82, 46]][variant]      // two white pines, one Scots
     : kind === SPRUCE ? [[30, 64, 44], [36, 70, 48], [60, 94, 90]][variant]      // two Norway, one blue
     : kind === MAPLE ? [[60, 106, 36], [72, 116, 42], [56, 96, 36]][variant]
     : kind === AZALEA ? [44, 86, 34] : kind === DOGWOOD ? [70, 112, 46] : kind === OAK ? [56, 98, 38] : kind === BIG_OAK ? [[58, 100, 40], [54, 96, 38], [62, 104, 42]][variant] : kind === JMAPLE ? [[150, 40, 30], [132, 30, 34], [168, 58, 34]][variant] : [42, 80, 40];
@@ -223,7 +242,7 @@ export class RendererPlus {
     this.zs = new Float32Array(this.S);
     for (let i = 0; i < this.S; i++) this.zs[i] = 0.3 * Math.pow(this.zmax / 0.3, i / (this.S - 1));
     this.sprites = {};
-    for (const k of [PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, JMAPLE, NPINE]) this.sprites[k] = [0, 1, 2].map(v => sprite(k, v));
+    for (const k of [PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, JMAPLE, NPINE, PALM]) this.sprites[k] = [0, 1, 2].map(v => sprite(k, v));
     this.rgba = new Uint8ClampedArray(W * H * 4);
     this.zbuf = new Float32Array(W * H);
   }
@@ -236,7 +255,7 @@ export class RendererPlus {
     // tree shadows, cast away from the sun
     const tanEl = Math.tan(SUN_EL), sdx = -Math.cos(SUN_AZ), sdy = -Math.sin(SUN_AZ);
     for (const [x, y, th, rad, kind] of hole.trees) {
-      const ch = kind === PINE ? th * 0.82 : kind === SPRUCE ? th * 0.45 : kind === NPINE ? th * 0.5 : th * 0.6, cr = kind === PINE ? rad * 1.25 : rad * 1.1;
+      const ch = kind === PALM ? th * 0.85 : kind === PINE ? th * 0.82 : kind === SPRUCE ? th * 0.45 : kind === NPINE ? th * 0.5 : th * 0.6, cr = kind === PINE ? rad * 1.25 : rad * 1.1;
       const off = ch / tanEl, stretch = 1 / Math.sin(SUN_EL);
       const cx = x + sdx * off, cy = y + sdy * off;
       const R = cr * stretch + 1;
@@ -458,7 +477,7 @@ export class RendererPlus {
       const sp = kind === PHOTO ? photoSprite(trees[i][5]) : this.sprites[kind][i % 3];
       if (!sp) continue;
       // broadleaf crowns keep the picture's own proportions, so tall oaks don't get squeezed into lollipops
-      const widthY = kind === PHOTO ? th * sp.w / sp.h : kind === PINE ? rad * 3.0 : kind === SPRUCE ? rad * 2.3 : kind === NPINE ? rad * 2.6 : kind === AZALEA ? rad * 2.3 : Math.max(rad * 2.5, th * sp.w / sp.h * 0.95);
+      const widthY = kind === PHOTO ? th * sp.w / sp.h : kind === PINE ? rad * 3.0 : kind === SPRUCE ? rad * 2.3 : kind === NPINE ? rad * 2.6 : kind === PALM ? rad * 2.4 : kind === AZALEA ? rad * 2.3 : Math.max(rad * 2.5, th * sp.w / sp.h * 0.95);
       const flip = kind !== PHOTO && (i * 2654435761 >>> 0) % 2 === 1;   // (a photo is never mirrored: signs have writing)   // mirror half the trees so neighbours differ
       const hpx = th / depth * cam.f, wpx = widthY / depth * cam.f;
       if (hpx < 2) continue;

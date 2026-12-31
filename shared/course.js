@@ -17,8 +17,9 @@ export const BASE_COLORS = [
   [38, 86, 168], [82, 166, 58], [64, 142, 48], [122, 92, 52],
   [170, 166, 158],
 ];
-export const PINE = 0, OAK = 1, DOGWOOD = 2, AZALEA = 3, SPRUCE = 4, MAPLE = 5, BIG_OAK = 6, JMAPLE = 7, NPINE = 8, PHOTO = 9;   // PHOTO: an object from a picture the builder user imported (t[5] is its image id)    // NPINE: a small northern pine (white / red / Scots), open whorled crown on a short trunk    // BIG_OAK: a lone specimen oak, short massive trunk under a huge spreading dome   // azaleas are flowering bushes (Augusta); spruces are the planted evergreens of Midwest courses
-export const PLANT_NAMES = ["Pine", "Oak", "Dogwood", "Azalea", "Spruce", "Maple", "Specimen oak", "Japanese maple", "Northern pine", "Photo object"];
+export const PINE = 0, OAK = 1, DOGWOOD = 2, AZALEA = 3, SPRUCE = 4, MAPLE = 5, BIG_OAK = 6, JMAPLE = 7, NPINE = 8, PHOTO = 9, PALM = 10;   // PALM: a sabal (cabbage) palm, a tall bare trunk under a round head of fronds
+   // PHOTO: an object from a picture the builder user imported (t[5] is its image id)    // NPINE: a small northern pine (white / red / Scots), open whorled crown on a short trunk    // BIG_OAK: a lone specimen oak, short massive trunk under a huge spreading dome   // azaleas are flowering bushes (Augusta); spruces are the planted evergreens of Midwest courses
+export const PLANT_NAMES = ["Pine", "Oak", "Dogwood", "Azalea", "Spruce", "Maple", "Specimen oak", "Japanese maple", "Northern pine", "Photo object", "Palm"];
 
 // ------------------------------------------------------------ random
 

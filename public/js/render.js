@@ -4,7 +4,7 @@
 
 import { photoPic } from "./photos.js";
 import { prepareScenery, sceneryGround, drawScenery } from "./scenery.js";
-import { RES, GREEN, FRINGE, WATER, SAND, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, JMAPLE, NPINE, PHOTO, makeRng, valueNoise } from "/shared/course.js";
+import { RES, GREEN, FRINGE, WATER, SAND, PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, JMAPLE, NPINE, PHOTO, PALM, makeRng, valueNoise } from "/shared/course.js";
 
 const DRY_HAZE = [168, 188, 204], WET_HAZE = [140, 146, 152];
 const HAZE = DRY_HAZE.slice();   // set for each render: grey murk when it's raining
@@ -84,6 +84,21 @@ function makeSprite(kind, variant) {
     const tx = w >> 1;
     for (let y = Math.floor(h * 0.6); y < h; y++) for (let x = tx - 1; x < tx + 2; x++)
       if (a[(y * w + x) * 4 + 3] === 0 || y > h * 0.8) put(x, y, 86, 62, 40);
+  } else if (kind === PALM) {      // sabal palm: thin bare trunk, a round head of fronds on top
+    w = 26; h = 52;
+    a = new Float32Array(w * h * 4);
+    const base = [[70, 104, 46], [62, 98, 44], [84, 112, 52]][variant];
+    for (let f = 0; f < 12; f++) {
+      const ang = f / 12 * Math.PI * 2;
+      for (let s = 0; s <= 10; s++) {
+        const t = s / 10, x = Math.round(w / 2 + Math.cos(ang) * w * 0.46 * t), y = Math.round(h * 0.18 - Math.sin(ang) * h * 0.08 * t + h * 0.12 * t * t);
+        for (const [ox, oy] of [[0, 0], [1, 0], [0, 1]]) if (x + ox >= 0 && x + ox < w && y + oy >= 0 && y + oy < h) {
+          const l = 1 + 0.3 * Math.cos(ang + 2.2) - 0.2 * t, i = ((y + oy) * w + x + ox) * 4;
+          a[i] = base[0] * l; a[i + 1] = base[1] * l; a[i + 2] = base[2] * l; a[i + 3] = 255;
+        }
+      }
+    }
+    for (let y = Math.floor(h * 0.2); y < h; y++) { put(w >> 1, y, 110, 90, 66); put((w >> 1) - 1, y, 92, 74, 54); }
   } else if (kind === NPINE) {     // small northern pine: open whorls of dark tufts on a short trunk
     w = 30; h = 44;
     a = blobCanopy(w, h, rng, [[34, 72, 46], [30, 64, 42], [52, 84, 48]][variant], 26, [0.08, 0.92], [0.04, 0.8], [0.1, 0.2]);
@@ -138,7 +153,7 @@ export class Renderer {
     for (let i = 0; i < steps; i++) this.zs[i] = 0.35 * Math.pow(zmax / 0.35, i / (steps - 1));
     this.fog = this.zs.map(z => Math.min(0.8, Math.max(0, (z - 160) / 700)));
     this.sprites = {};
-    for (const k of [PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, JMAPLE, NPINE]) this.sprites[k] = [0, 1, 2].map(v => makeSprite(k, v));
+    for (const k of [PINE, OAK, DOGWOOD, AZALEA, SPRUCE, MAPLE, BIG_OAK, JMAPLE, NPINE, PALM]) this.sprites[k] = [0, 1, 2].map(v => makeSprite(k, v));
     this._makeSky();
     this.rgba = new Uint8ClampedArray(W * H * 4);
     this.zbuf = new Float32Array(W * H);
@@ -427,7 +442,7 @@ export function renderOverhead(hole, maxW, maxH, view = null) {
   const toPx = (x, y) => [(x - V.x0) * scale, h - (y - V.y0) * scale];
   for (const [x, y, , rad, kind] of hole.trees) {
     const [cx, cy] = toPx(x, y);
-    ctx.fillStyle = kind === PINE ? "rgb(22,58,24)" : kind === OAK ? "rgb(40,80,30)" : kind === AZALEA ? "rgb(214,60,150)" : kind === SPRUCE ? "rgb(30,66,56)" : kind === MAPLE ? "rgb(52,94,32)" : kind === JMAPLE ? "rgb(150,40,30)" : kind === NPINE ? "rgb(28,62,40)" : "rgb(200,120,160)";
+    ctx.fillStyle = kind === PINE ? "rgb(22,58,24)" : kind === OAK ? "rgb(40,80,30)" : kind === AZALEA ? "rgb(214,60,150)" : kind === SPRUCE ? "rgb(30,66,56)" : kind === MAPLE ? "rgb(52,94,32)" : kind === JMAPLE ? "rgb(150,40,30)" : kind === NPINE ? "rgb(28,62,40)" : kind === PALM ? "rgb(76,108,50)" : "rgb(200,120,160)";
     ctx.beginPath(); ctx.arc(cx, cy, Math.max(1, rad * scale * 0.9), 0, Math.PI * 2); ctx.fill();
   }
   return { canvas: out, toPx, scale, h, x0: V.x0, y0: V.y0 };

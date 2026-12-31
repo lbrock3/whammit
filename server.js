@@ -228,7 +228,7 @@ function applyEdits(spec, edits) {
       h.extra_trees = e.trees.slice(0, 15000).map(t => {
         const q = pt(t, W, L);
         if (!q) return null;
-        const kind = Number.isInteger(t[4]) && t[4] >= 0 && t[4] <= 9 ? t[4] : 0;
+        const kind = Number.isInteger(t[4]) && t[4] >= 0 && t[4] <= 10 ? t[4] : 0;
         if (kind === 9 && !/^p[a-z0-9]{3,12}$/.test(String(t[5]))) return null;   // a photo object needs its picture
         const out = [q[0], q[1], Math.round((num(t[2], 0.1, 40) ?? 18) * 10) / 10, Math.round((num(t[3], 0.1, 9) ?? 3) * 10) / 10, kind];
         if (kind === 9) out.push(String(t[5]));
