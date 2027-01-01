@@ -7,7 +7,7 @@ import { planDrive } from "/shared/drive_plan.js";
 const DEV_RED = "#e01818";
 import { Renderer, Camera, shotCamera, renderOverhead, contourColor, CONTOUR_STOPS } from "./render.js";
 import { RendererPlus } from "./render_plus.js";
-import { unlockAudio, play, playClip } from "./audio.js";
+import { unlockAudio, play, playClip, stopClip } from "./audio.js";
 import { Voice } from "./voice.js";
 import { ChatWindow } from "./chatwin.js";
 import { openBuilder } from "./builder.js";
@@ -757,7 +757,7 @@ function startAnim(m) {
   }
   if (S.fly) endFlyover();
   S.anim = { m, path: m.result.path, i: 0, pid: m.pid };
-  if (m.club === DEVASTATOR) { if (!playClip("devastate_brutal")) play("boom"); }   // the Devastator and the Double Devastator
+  if (m.club === DEVASTATOR) { if (!S.eventSounds || !playClip("devastate_brutal")) play("boom"); }   // the Devastator and the Double Devastator
   else play(!isPutter(m.club) ? "hit" : "tick");
   S.waitingShot = false;
 }
@@ -783,7 +783,7 @@ function finishAnim() {
     if (m.tapIn) play("cup");
   }
   const clips = shotClips(m);
-  if (clips) playClip(clips);
+  if (clips && S.eventSounds) playClip(clips);
   S.banner = [text, 2.4, true, lead];
   S.lastShotPid = m.pid;
 }
@@ -1964,18 +1964,27 @@ function drawMenu() {
     ...(wussHere() ? [[`Putting line (Wuss): ${S.showLine ? "on" : "off"}  (L)`, () => setLinePref(!S.showLine)]] : []),
     ["Replay this hole's flyover", replayFlyover, !!S.hole && !busy() && S.swing.state === "idle" && !!S.state && S.state.phase === "playing"],   // not while a shot or its banner is playing
     [`Hole flyover before teeing off: ${S.showFly ? "on" : "off"}`, () => { S.showFly = !S.showFly; localStorage.setItem("fw386-fly", S.showFly ? "1" : "0"); if (!S.showFly && S.fly) endFlyover(); }, true],
+    [`Event sounds: ${S.eventSounds ? "on" : "off"}`, () => { S.eventSounds = !S.eventSounds; localStorage.setItem("fw386-clips", S.eventSounds ? "1" : "0"); if (!S.eventSounds) stopClip(); }, true],
     [`Power guide on the gauge: ${S.showGuide ? "on" : "off"}`, () => { S.showGuide = !S.showGuide; localStorage.setItem("fw386-guide", S.showGuide ? "1" : "0"); }, true],
     ...(TOUCH ? [] : [["Keyboard shortcuts  (?)", toggleKeys]]),
     ...(S.isHost && S.state && S.state.players.some(p => canKick(S.state.players, p)) ? [["Remove a player...", () => { S.kickMenu = true; }]] : []),
     ["Leave the game", () => { S.menuOpen = false; leaveGame(); }],
     ["Close", () => { S.menuOpen = false; S.kickMenu = false; }],
   ];
-  const w = 220, h = 36 + rows.length * 26, x = (SW - w) / 2, y = Math.max(8, Math.min(44, SH - h - 8));
+  // one column, or two side by side when one won't fit the screen (Close always spans the bottom)
+  const two = 36 + rows.length * 26 > SH - 16 && SW >= 470, last = rows.length - 1;
+  const perCol = two ? Math.ceil(last / 2) : last;
+  const colW = 220, w = two ? colW * 2 - 12 : colW, h = 36 + (perCol + 1) * 26;
+  const x = (SW - w) / 2, y = Math.max(8, Math.min(44, SH - h - 8));
   rrect(x, y, w, h, 4, "rgba(9,18,30,0.95)");
   ctx.fillStyle = GOLD; ctx.fillRect(x, y, w, 3);
   text("MENU", x + 12, y + 12, GOLD, FONT(8));
   hud(x, y, w, h);
-  rows.forEach(([l, fn, ok], i) => button(l, x + 12, y + 30 + i * 26, w - 24, 21, fn, ok !== false, i === rows.length - 1 ? "gold" : "dark"));
+  rows.forEach(([l, fn, ok], i) => {
+    if (i === last) return button(l, x + 12, y + 30 + perCol * 26, w - 24, 21, fn, ok !== false, "gold");
+    const col = Math.floor(i / perCol), row = i % perCol;
+    button(l, x + 12 + col * (colW - 12), y + 30 + row * 26, colW - 24, 21, fn, ok !== false, "dark");
+  });
 }
 // ---- hole flyover: before anyone tees off on a hole, the camera flies the hole from above and
 // behind the tee, along the line of play (round any doglegs), down to the green.  The 3D view
@@ -1986,6 +1995,7 @@ function drawMenu() {
 // cameras), so the ground, trees and greens move with real parallax.  Any key, click or tap
 // skips it; the Menu turns it off.
 S.showFly = localStorage.getItem("fw386-fly") !== "0";
+S.eventSounds = localStorage.getItem("fw386-clips") !== "0";   // the recorded event clips (Menu)
 S.fly = null;
 const flyRenderers = {};
 const FLY_RES = 0.75;   // the stills at 3/4 of the screen: quick enough to draw, and cheap to redraw in 3D every frame

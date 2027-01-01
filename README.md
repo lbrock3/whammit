@@ -250,7 +250,7 @@ Recorded clips (in `public/sounds/`) play for these events. Each event plays one
 - **A putt left short** of the hole: *lack_of_respect*
 - **A missed putt** (past the hole, from 30 ft or closer): *monkey_nuts*
 
-Only the first of these that fits a shot plays.
+Only the first of these that fits a shot plays. **Menu > Event sounds** turns the clips off or on for you (the game remembers the choice on that device); with them off, the Devastator still gets its old synthesized boom and the other sound effects stay.
 ### Three putters
 
 | Putter | 100% rolls (flat green) | Best for |

@@ -11,6 +11,10 @@ function loadClips() {
     fetch(`/sounds/${k}.mp3`).then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => ctx.decodeAudioData(b, ok, no)))
       .then(buf => { clipBuf[k] = buf; }).catch(() => {});
 }
+// stop the clip that's playing, if any
+export function stopClip() {
+  if (current) { try { current.stop(); } catch (e) {} current = null; }
+}
 // Play one recorded clip: a name, or a list to pick one from at random.  Only one clip plays
 // at a time (a new one cuts off the last).  False if none is loaded yet, so the caller can fall back.
 export function playClip(names, vol = 1) {
