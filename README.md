@@ -241,10 +241,12 @@ Recorded clips (in `public/sounds/`) play for these events. Each event plays one
 - **The Devastator or the Double Devastator**, as it's struck: *devastate_brutal*
 - **Hole in one:** *left_shoulder*
 - **Into the water, or out of bounds** (into the woods from anywhere but the tee of a par 4 or 5): *punch_yo_mama*
+- **A Leon Mode drive** (the worm burner off the tee of a par 4 or 5): *tbone*
 - **A drive in the rough, the pine straw, the heather or the woods** (a tee shot on a par 4 or 5): *reckless_driving*
+- **A drive of 300 yds or more** that stays in play, carry and roll: *whip*
 - **Over the green** (it finishes past the back edge, off the green, on the line to the pin): *GL*
 - **A bad shot** (off a tree; into a bunker, pine straw or heather; further from the pin than before; or a duff, a full swing that goes well under half as far as it should): *pos*, *loins*, *oof*, *hat_flew_off* or *top_came_off*
-- **A good shot** (an approach or chip that stops on the green within about 7% of its distance of the pin, holed from off the green, or a putt of 20 ft or more holed): *attention_getter* or *diablo_sandwich*
+- **A good shot** (an approach or chip that stops on the green within about 7% of its distance of the pin, holed from off the green, or a putt of 20 ft or more holed): *attention_getter* or *near*
 - **A putt left short** of the hole: *lack_of_respect*
 - **A missed putt** (past the hole, from 30 ft or closer): *monkey_nuts*
 

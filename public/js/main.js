@@ -789,11 +789,13 @@ function finishAnim() {
 }
 
 // The clip(s) for how a shot turned out, one event per shot (the first that fits):
-// an ace; the water, or out of bounds; a drive in the rough or the woods; over the green;
+// an ace; the water, or out of bounds; a Leon Mode drive; a drive in the rough or the woods;
+// a drive of 300 yds or more; over the green;
 // a bad shot; a good shot; a putt left short; a missed putt.  A list: one is picked at random.
 const CLIP_SETS = {
   ace: "left_shoulder", water: "punch_yo_mama", reckless: "reckless_driving", over: "GL",
-  bad: ["pos", "loins", "oof", "hat_flew_off", "top_came_off"], good: ["attention_getter", "diablo_sandwich"],
+  bad: ["pos", "loins", "oof", "hat_flew_off", "top_came_off"], good: ["attention_getter", "near"],
+  long: "whip", leon: "tbone",
   short: "lack_of_respect", missed: "monkey_nuts",
 };
 function shotClips(m) {
@@ -809,7 +811,9 @@ function shotEvent(m) {
   const putt = isPutter(m.club), drive = !putt && startLie === TEE && h.par >= 4;
   if (r.outcome === "holed" && m.scoreMsg === "Hole in one!") return "ace";
   if (r.outcome === "water" || (r.outcome === "woods" && !drive)) return "water";
+  if (drive && m.leon) return "leon";                                          // a Leon Mode drive
   if (drive && (r.outcome === "woods" || r.lie === ROUGH || r.lie === STRAW || r.lie === HEATHER)) return "reckless";
+  if (drive && r.outcome === "ok" && r.total >= 300) return "long";             // a drive of 300 yds or more
   if (putt) {
     if (r.outcome === "holed") return before * 3 >= 20 ? "good" : null;       // a long one dropped
     const ux = (px - s0[0]) / (before || 1), uy = (py - s0[1]) / (before || 1);

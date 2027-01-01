@@ -1,7 +1,7 @@
 // Tiny synthesized sound effects, plus a few recorded clips (public/sounds).
 let ctx = null;
 const CLIP_FILES = ["devastate_brutal", "GL", "left_shoulder", "pos", "loins", "oof", "hat_flew_off", "top_came_off",
-  "reckless_driving", "punch_yo_mama", "monkey_nuts", "lack_of_respect", "attention_getter", "diablo_sandwich"];
+  "reckless_driving", "punch_yo_mama", "monkey_nuts", "lack_of_respect", "attention_getter", "near", "whip", "tbone"];
 const clipBuf = {};
 let clipsLoading = false, current = null;
 function loadClips() {
