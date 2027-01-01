@@ -114,7 +114,7 @@ export const LEON_MODE = { on: { label: "On" }, off: { label: "Off" } };
 export const LEON_CLUB = "Ping Beryllium Copper 5 iron";
 
 // Distances: the game's own club carries, or PGA Tour mode (about 15% past the tour averages)
-export const DISTANCES = { standard: { label: "Standard" }, tour: { label: "PGA Tour (15% past tour averages)" } };
+export const DISTANCES = { standard: { label: "Standard" }, tour: { label: "PGA Tour Distances" } };
 export const DEFAULT_SETTINGS = { distance: "standard",  wind: "normal", greens: "medium", firmness: "medium", mulligans: "off", scoring: "stroke", tapins: "off", holes: "all", picked: [], tees: "back", leon: "on", weather: "dry" };
 
 export function cleanSettings(s = {}) {
