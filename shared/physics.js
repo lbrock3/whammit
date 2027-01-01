@@ -84,13 +84,15 @@ export const DEVASTATOR = 0, DRIVER = 1;
 export const DOUBLE_BOOST = 1.15;
 // the power multiplier for a club, given the player's Devastator level (0 none, 1, 2 = double)
 export const devBoost = (club, level) => (club === DEVASTATOR && level === 2 ? DOUBLE_BOOST : 1);
-// PGA Tour mode: every full swing carries about 3% past the tour average (TrackMan's tour
+// PGA Tour mode: every full swing carries about 15% past the tour average (TrackMan's tour
 // averages, published 2024: driver 282, 3 wood 249, 5 wood 236, 3 iron 218, 4 iron 209,
 // 5 iron 199, 6 iron 188, 7 iron 176, 8 iron 164, 9 iron 152, pitching wedge 142; sand and
-// lob wedges about 102 and 82).  The Devastator and the putters stay as they are.
-export const TOUR_CARRY = [300, 290, 256, 243, 225, 215, 205, 194, 181, 169, 157, 146, 105, 84];
+// lob wedges about 102 and 82).  The targets below allow for the flight falling a yard or
+// three short of a club's nominal carry.  The Devastator keeps its lead over the driver;
+// the putters stay as they are.
+export const TOUR_CARRY = [375, 327, 289, 273, 253, 242, 231, 217, 203, 190, 176, 163, 118, 94];
 export const tourBoost = (club, hole) =>
-  (hole && hole.tour && club > DEVASTATOR && club < TOUR_CARRY.length ? TOUR_CARRY[club] / CLUBS[club][1] : 1);
+  (hole && hole.tour && club >= 0 && club < TOUR_CARRY.length ? TOUR_CARRY[club] / CLUBS[club][1] : 1);
 
 // Lies: [spin multiplier, launch change (deg), random spread, ball-speed multiplier].
 // The HUD reads slot 3 as the distance multiplier.  Out of the rough, grass gets between
@@ -237,11 +239,14 @@ export function clubTable(traj = 0) {
       best = Math.max(best, Math.hypot(end[0], end[1]));
       speeds.push(f); carries.push(best);
     }
-    // beyond a 130% swing (only the Double Devastator gets there)
-    for (let f = 1.32; f <= 1.62; f += 0.02) {
+    // beyond a 130% swing (the Double Devastator, and PGA Tour mode's longer swings)
+    // (kept only while the carry still grows: past its longest carry a club balloons, so a
+    // swing asking for more is flown at the speed of that longest carry)
+    for (let f = 1.32; f <= 2.2; f += 0.02) {
       const { end } = fly(vFull * f, launchScale(name, launch, f), rpm * spinScale(name, f));
-      best = Math.max(best, Math.hypot(end[0], end[1]));
-      speeds.push(f); carries.push(best);
+      const c = Math.hypot(end[0], end[1]);
+      if (c <= best + 0.05) break;
+      best = c; speeds.push(f); carries.push(best);
     }
     return { speeds, carries, carry, vFull, rpm, launch };
   }));

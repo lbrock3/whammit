@@ -73,7 +73,7 @@ Make a double bogey or worse (a pick-up counts) and Leon Mode kicks in on the ne
 
 ### PGA Tour distances
 
-The host can set **Distances: PGA Tour** in the lobby (tournaments have the same choice). Every full swing then carries about 3% past the PGA Tour averages from TrackMan's published tour numbers: driver about 290 yds, 3 wood 256, 5 wood 243, 3 iron 225, 4 iron 215, 5 iron 205, 6 iron 194, 7 iron 181, 8 iron 169, 9 iron 157, pitching wedge 146, sand wedge 105, lob wedge 84 (**Standard** is 250 with the driver, 156 with the 7 iron and so on). Half swings, fades, draws, punches and the wind scale from those numbers, and the gauge, the power guide and the club suggestions all use them. Chips, flops, putts, the Devastator and Leon Mode's worm burner stay the same.
+The host can set **Distances: PGA Tour** in the lobby (tournaments have the same choice). Every full swing then carries about 15% past the PGA Tour averages from TrackMan's published tour numbers: driver about 324 yds, 3 wood 287, 5 wood 271, 3 iron 251, 4 iron 241, 5 iron 230, 6 iron 216, 7 iron 202, 8 iron 190, 9 iron 176, pitching wedge 163, sand wedge 118, lob wedge 94, and the Devastator about 372 (**Standard** is 250 with the driver, 156 with the 7 iron and so on). Half swings, fades, draws, punches and the wind scale from those numbers, and the gauge, the power guide and the club suggestions all use them. Past 110% power the short irons and wedges gain little more: the extra spin balloons the ball. Chips, flops, putts and Leon Mode's worm burner stay the same.
 
 ### Auto save: closing the laptop mid-round
 
