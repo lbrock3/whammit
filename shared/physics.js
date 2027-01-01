@@ -84,6 +84,13 @@ export const DEVASTATOR = 0, DRIVER = 1;
 export const DOUBLE_BOOST = 1.15;
 // the power multiplier for a club, given the player's Devastator level (0 none, 1, 2 = double)
 export const devBoost = (club, level) => (club === DEVASTATOR && level === 2 ? DOUBLE_BOOST : 1);
+// PGA Tour mode: every full swing carries about 3% past the tour average (TrackMan's tour
+// averages, published 2024: driver 282, 3 wood 249, 5 wood 236, 3 iron 218, 4 iron 209,
+// 5 iron 199, 6 iron 188, 7 iron 176, 8 iron 164, 9 iron 152, pitching wedge 142; sand and
+// lob wedges about 102 and 82).  The Devastator and the putters stay as they are.
+export const TOUR_CARRY = [300, 290, 256, 243, 225, 215, 205, 194, 181, 169, 157, 146, 105, 84];
+export const tourBoost = (club, hole) =>
+  (hole && hole.tour && club > DEVASTATOR && club < TOUR_CARRY.length ? TOUR_CARRY[club] / CLUBS[club][1] : 1);
 
 // Lies: [spin multiplier, launch change (deg), random spread, ball-speed multiplier].
 // The HUD reads slot 3 as the distance multiplier.  Out of the rough, grass gets between
@@ -264,7 +271,7 @@ export function suggestClub(dist, lie, hasDevastator = false, hole = null) {
   for (let i = 0; i < FIRST_PUTTER; i++) {
     if ((i === DRIVER || i === DEVASTATOR) && lie !== TEE) continue;
     if (i === DEVASTATOR && !hasDevastator) continue;
-    if (best === null || CLUBS[i][1] * mult * 1.04 >= dist) best = i;
+    if (best === null || CLUBS[i][1] * tourBoost(i, hole) * mult * 1.04 >= dist) best = i;
   }
   return best;
 }
@@ -346,6 +353,7 @@ export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed
 
   if (shape === 3) return wormBurner(hole, start, yaw, power, accuracy, rng, res);
   const [name] = CLUBS[club];
+  if (shape !== 2 && shape !== FLOP) power *= tourBoost(club, hole);   // chips and flops stay the same
   if (shape === 2 || shape === FLOP) traj = 0;        // a chip or a flop has its own flight
   if (shape === FLOP && club < WEDGE_MIN) shape = 0;
   traj = cleanTraj(traj);

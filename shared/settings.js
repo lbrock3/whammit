@@ -46,6 +46,9 @@ export const stimpMu = (stimp) => 0.55 / stimp;   // the green speeds' rolling f
 // tournament's holes play the same for everyone).
 export function holeConditions(settings, rand) {
   const s = cleanSettings(settings);
+  return { ...weatherConditions(s, rand), tour: s.distance === "tour" };
+}
+function weatherConditions(s, rand) {
   if (s.weather === "misery") {
     const wet = rand() < 0.35;
     const stimp = Math.round((wet ? 13.5 + rand() * 1.5 : 14.5 + rand() * 2) * 2) / 2;
@@ -110,7 +113,9 @@ export function holeOrder(settings, n) {
 export const LEON_MODE = { on: { label: "On" }, off: { label: "Off" } };
 export const LEON_CLUB = "Ping Beryllium Copper 5 iron";
 
-export const DEFAULT_SETTINGS = { wind: "normal", greens: "medium", firmness: "medium", mulligans: "off", scoring: "stroke", tapins: "off", holes: "all", picked: [], tees: "back", leon: "on", weather: "dry" };
+// Distances: the game's own club carries, or PGA Tour mode (about 3% past the tour averages)
+export const DISTANCES = { standard: { label: "Standard" }, tour: { label: "PGA Tour (3% past tour averages)" } };
+export const DEFAULT_SETTINGS = { distance: "standard",  wind: "normal", greens: "medium", firmness: "medium", mulligans: "off", scoring: "stroke", tapins: "off", holes: "all", picked: [], tees: "back", leon: "on", weather: "dry" };
 
 export function cleanSettings(s = {}) {
   s = s || {};
@@ -124,6 +129,7 @@ export function cleanSettings(s = {}) {
            tees: typeof s.tees === "string" && /^[a-z]{2,12}$/.test(s.tees) ? s.tees : "back",
            leon: s.leon === "off" ? "off" : "on",
            weather: WEATHER[s.weather] ? s.weather : "dry",
+           distance: s.distance === "tour" ? "tour" : "standard",
            picked: [...new Set((Array.isArray(s.picked) ? s.picked : []).map(Number).filter(h => Number.isInteger(h) && h >= 1 && h <= 36))].sort((a, b) => a - b) };
 }
 export const describeSettings = (s, withMulligans = true) =>
@@ -135,6 +141,7 @@ export const describeSettings = (s, withMulligans = true) =>
   (TAP_INS[s.tapins] && s.tapins !== "off" ? ` \u00B7 Tap-ins inside ${s.tapins} ft` : "") +
   (s.tees && s.tees !== "back" ? ` \u00B7 ${s.tees === "regular" ? "Regular" : s.tees.charAt(0).toUpperCase() + s.tees.slice(1)} tees` : "") +
   (s.leon === "off" ? " \u00B7 No Leon Mode" : "") +
+  (s.distance === "tour" ? " \u00B7 PGA Tour distances" : "") +
   (s.holes === "front" ? " \u00B7 Front 9" : s.holes === "back" ? " \u00B7 Back 9" :
    s.holes === "pick" && s.picked && s.picked.length ? ` \u00B7 Holes ${s.picked.join(", ")}` : "");
 

@@ -1,6 +1,6 @@
 // Just Tap It In browser client.
 import { Course, useTees, GREEN, FRINGE, SAND, TEE, TERRAIN_NAMES, BASE_COLORS } from "/shared/course.js";
-import { CLUBS, PUTTER, DEVASTATOR, DOUBLE_BOOST, devBoost, TRAJ, trajCarry, SURFACE, lieFor, lieName, suggestClub, suggestClubFor, suggestPutter, sideSlope, upSlope, isPutter, putterReach, simulateShot, PUNCH, punchOk } from "/shared/physics.js";
+import { CLUBS, PUTTER, DEVASTATOR, DOUBLE_BOOST, devBoost, TRAJ, trajCarry, SURFACE, lieFor, lieName, suggestClub, suggestClubFor, suggestPutter, sideSlope, upSlope, isPutter, putterReach, simulateShot, PUNCH, punchOk, tourBoost } from "/shared/physics.js";
 import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, WEATHER, holeConditions, MULLIGAN_RULES, SCORING, TAP_INS, HOLE_SETS, cleanSettings, describeSettings, mulligansLeft, skinsResult, matchResult } from "/shared/settings.js";
 import { findPuttLine } from "/shared/puttline.js";
 import { planDrive } from "/shared/drive_plan.js";
@@ -293,7 +293,7 @@ function weatherLocks(prefix) {
 function sendSettings() {
   weatherLocks("lobby");
   const s = cleanSettings({ weather: $("lobby-weather").value, wind: $("lobby-wind").value, greens: $("lobby-greens").value, firmness: $("lobby-firm").value, mulligans: $("lobby-mull").value, scoring: $("lobby-scoring").value, tapins: $("lobby-tapins").value,
-                         tees: $("lobby-tees").value, leon: $("lobby-leon").value, holes: $("lobby-holes").value, picked: [...document.querySelectorAll("#lobby-pick input:checked")].map(b => +b.value) });
+                         tees: $("lobby-tees").value, leon: $("lobby-leon").value, distance: $("lobby-distance").value, holes: $("lobby-holes").value, picked: [...document.querySelectorAll("#lobby-pick input:checked")].map(b => +b.value) });
   localStorage.setItem("fw386-conditions", JSON.stringify(s));
   S.socket.emit("settings", s);
 }
@@ -310,6 +310,7 @@ $("lobby-tapins").innerHTML = Object.entries(TAP_INS).map(([k, v]) => `<option v
 $("lobby-tapins").onchange = sendSettings;
 $("lobby-tees").onchange = sendSettings;
 $("lobby-leon").onchange = sendSettings;
+$("lobby-distance").onchange = sendSettings;
 $("lobby-holes").innerHTML = Object.entries(HOLE_SETS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
 $("lobby-holes").onchange = () => {
   // picking starts with every hole ticked, so you untick the ones to skip
@@ -470,7 +471,7 @@ function showLobby(info) {
   const canSet = S.isHost && !tour;
   $("lobby-settings-wrap").classList.toggle("hidden", !canSet);
   $("lobby-course-wrap").classList.toggle("hidden", !canSet);
-  if (canSet) { $("lobby-weather").value = conds.weather; weatherLocks("lobby"); $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-firm").value = conds.firmness; $("lobby-mull").value = conds.mulligans; $("lobby-scoring").value = conds.scoring; $("lobby-tapins").value = conds.tapins; $("lobby-diff").value = info.difficulty || "normal"; $("lobby-holes").value = conds.holes; fillTees(info.courseFile, conds.tees); $("lobby-leon").value = conds.leon; }
+  if (canSet) { $("lobby-weather").value = conds.weather; $("lobby-distance").value = conds.distance; weatherLocks("lobby"); $("lobby-wind").value = conds.wind; $("lobby-greens").value = conds.greens; $("lobby-firm").value = conds.firmness; $("lobby-mull").value = conds.mulligans; $("lobby-scoring").value = conds.scoring; $("lobby-tapins").value = conds.tapins; $("lobby-diff").value = info.difficulty || "normal"; $("lobby-holes").value = conds.holes; fillTees(info.courseFile, conds.tees); $("lobby-leon").value = conds.leon; }
   if (canSet) drawPick(conds, info.courseFile); else $("lobby-pick").classList.add("hidden");
   const ps = info.players, nP = ps.length;
   const matchNote = conds.scoring !== "match" || tour ? "" :
@@ -619,7 +620,7 @@ async function applyState(st) {
   }
   if (S.hole) {   // this hole's conditions, as the server set them up (older servers: from the settings)
     const c = st.cond || holeConditions(st.settings, () => 0.5);
-    S.hole.greenMu = c.greenMu; S.hole.greenGive = c.greenGive; S.hole.wet = !!c.wet;
+    S.hole.greenMu = c.greenMu; S.hole.greenGive = c.greenGive; S.hole.wet = !!c.wet; S.hole.tour = !!c.tour;
   }
 
   S.hole.pin = st.pin;
@@ -1130,7 +1131,7 @@ const CHIP_REACH = (club) => Math.max(8, Math.min(25, 10 + (13 - club) * 1.3)); 
 const devLevel = () => (S.state && S.state.turn !== null && S.state.players[S.state.turn] ? S.state.players[S.state.turn].devastator || 0 : 0);
 // a club's full carry, with the Double Devastator's extra power
 const trajOn = (club = S.club) => !isPutter(club) && !ownFlight(club) ? (S.traj || 0) : 0;
-const carryOf = (club) => Math.round(CLUBS[club][1] * devBoost(club, devLevel()) * trajCarry(trajOn(club)));
+const carryOf = (club) => Math.round(CLUBS[club][1] * devBoost(club, devLevel()) * tourBoost(club, S.hole) * trajCarry(trajOn(club)));
 function clubMax(club = S.club, shape = S.shape) {
   if (isPutter(club)) return putterReach(club, S.hole);
   return shape === 2 && club >= 4 ? CHIP_REACH(club) : shape === 5 && shapeOk(5, club) ? FLOP_REACH(club) : carryOf(club);
@@ -2141,7 +2142,7 @@ function drawPuttLine() {
   if (ar) { ctx.strokeStyle = "#7fe0ff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(ar[0], ar[1], 9, 4, 0, 0, 7); ctx.stroke(); }
   const brk = Math.abs(line.breakDeg) < 0.3 ? "straight at the hole" :
     `${Math.abs(line.breakDeg).toFixed(1)}° ${line.breakDeg > 0 ? "right" : "left"} (blue ring)`;
-  const tooShort = !line.holed && S.club !== PUTTER && line.dist > CLUBS[S.club][1] * 1.05;
+  const tooShort = !line.holed && S.club !== PUTTER && line.dist > CLUBS[S.club][1] * tourBoost(S.club, S.hole) * 1.05;
   const msg = line.holed ? `Putting line: aim ${brk}, ${Math.round(line.power * 100)}% power` :
     tooShort ? "Too far for this putter - switch up with +" :
     `No sure line from here - closest: ${Math.round(line.power * 100)}% power`;
@@ -2472,7 +2473,7 @@ $("btn-tour-open").onclick = () => {
 };
 $("tour-code").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btn-tour-open").click(); });
 $("btn-tour-create").onclick = () => {
-  const settings = { weather: $("tour-weather").value, wind: $("tour-wind").value, greens: $("tour-greens").value, firmness: $("tour-firm").value };
+  const settings = { weather: $("tour-weather").value, wind: $("tour-wind").value, greens: $("tour-greens").value, firmness: $("tour-firm").value, distance: $("tour-distance").value };
   connect().emit("t-create", { name: $("tour-name").value, course: $("tour-course").value, settings, difficulty: $("tour-diff").value }, (r) => {
     if (!r.ok) { $("tour-msg").textContent = r.error; return; }
     localStorage.setItem(TOUR_KEYS, JSON.stringify({ ...tourKeys(), [r.tournament.code]: r.hostKey }));

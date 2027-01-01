@@ -71,6 +71,10 @@ Beside Draw, Straight and Fade there are now the big curves and a lob:
 
 Make a double bogey or worse (a pick-up counts) and Leon Mode kicks in on the next hole: you have to tee off with a **Ping Beryllium Copper 5 iron**, and it's a worm burner. The ball never gets more than a foot or two off the ground; it skips a few times and scuttles along the turf for **about 150 yards**, whatever the power. The timing of the snap still sends it left or right, rough and pine straw slow it down a little, a bunker or the water stops it, and a tree trunk in the way knocks it back. The club is locked for that shot (the gauge reads PING BeCu 5 IRON) and a red banner tells everyone. After the tee shot you play the hole as normal. The host can switch it off in the lobby (**Leon Mode: Off**); tournament rounds never use it.
 
+### PGA Tour distances
+
+The host can set **Distances: PGA Tour** in the lobby (tournaments have the same choice). Every full swing then carries about 3% past the PGA Tour averages from TrackMan's published tour numbers: driver about 290 yds, 3 wood 256, 5 wood 243, 3 iron 225, 4 iron 215, 5 iron 205, 6 iron 194, 7 iron 181, 8 iron 169, 9 iron 157, pitching wedge 146, sand wedge 105, lob wedge 84 (**Standard** is 250 with the driver, 156 with the 7 iron and so on). Half swings, fades, draws, punches and the wind scale from those numbers, and the gauge, the power guide and the club suggestions all use them. Chips, flops, putts, the Devastator and Leon Mode's worm burner stay the same.
+
 ### Auto save: closing the laptop mid-round
 
 Every round in progress is saved on the server after each shot (in `DATA_DIR/saves`, next to the tournament leaderboards). Close the laptop, the browser or the tab halfway round and nothing is lost:

@@ -35,7 +35,7 @@ export function scoreName(strokes, par) {
 }
 
 // put a hole's conditions on the hole the physics plays
-export function applyCond(h, c) { h.greenMu = c.greenMu; h.greenGive = c.greenGive; h.wet = !!c.wet; }
+export function applyCond(h, c) { h.greenMu = c.greenMu; h.greenGive = c.greenGive; h.wet = !!c.wet; h.tour = !!c.tour; }
 
 export class Game {
   constructor() {
