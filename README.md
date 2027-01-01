@@ -409,7 +409,7 @@ tools/               real-course importer (Python)
 
 MIT. Imported course data credits OpenStreetMap contributors (ODbL) and USGS 3DEP (public domain).
 
-**Power guide:** a cyan mark (with a dot just outside the ring) shows the power a perfect swing needs with the club and aim you have: for an approach, where the ball comes to rest at the pin's distance (wind, slope, roll and Draw/Fade included); for a putt, rolling about a foot past the cup. It only appears when the club can reach. Turn it off in the Menu.
+**Power guide:** a cyan mark (with a dot just outside the ring) shows the power a perfect swing needs with the club and aim you have: the ball comes to rest at the aimer, wherever it's pointed, at the pin or not, with wind, slope, roll and the shot shape included. The aimer is the spot you picked on the map or green. If you haven't picked one, it's the pin's distance along your aim, or the club's full reach when the pin is farther. For a putt, the ball rolls about a foot past the aimed spot. When the club can't get as far as the aimer, the mark sits at full power. Turn it off in the Menu.
 
 **Swing style:** pick *Hold and release (Links 386)* or *Three clicks* on the start screen (or in the Menu during a game). The choice is remembered on that device.
 

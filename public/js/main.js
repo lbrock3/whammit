@@ -1741,8 +1741,8 @@ function drawGauge() {
   }
 }
 
-// ---- power guide: where on the gauge a perfect swing stops the ball at the pin
-// (approach shots) or rolls a putt about a foot past the cup on the current aim.
+// ---- power guide: where on the gauge a perfect swing gets the ball to the aimer, wherever it is
+// pointed (the pin or not), or rolls a putt about a foot past the aimed spot.
 S.guide = null; S.guideKey = null; S.guideAt = 0;
 function idealPower() {
   const st = S.state;
@@ -1752,17 +1752,19 @@ function idealPower() {
   // the planned drive, while its aim and club are kept: full power, or less when the fairway runs out
   const dp = S.drivePlan;
   if (dp && p.strokes === 0 && dp.club === S.club && Math.abs(dp.yaw - S.aimYaw) < 1e-6 && (S.shape || 0) === 0 && !trajOn()) return Math.round(dp.power * 100);
-  if (S.club === DEVASTATOR || (!putt && d > CLUBS[S.club][1] * 1.15)) return null;
   const shape = putt ? 0 : shotShape();
   const traj = trajOn();
-  // a chip played to the pole: the power that gets it to the pole rather than the pin
-  const toPole = !putt && S.aimDist != null && poleMode(S.club, p.ball);
-  const key = JSON.stringify([st.hole, p.ball, S.hole.pin, S.club, S.aimYaw.toFixed(3), shape, traj, st.wind, toPole ? S.aimDist.toFixed(2) : 0]);
+  // the power that gets the ball to the aimer, wherever it is: the spot picked on the map or green,
+  // else the pin's distance along the aim, or the club's full reach when the pin is beyond it
+  // (drawAimer puts the marker in the same place)
+  const full = S.shape === 2 ? CHIP_REACH(S.club) : S.shape === 5 && shapeOk(5) ? FLOP_REACH(S.club) : carryOf(S.club);
+  const aimAt = putt ? d + 0.4 : Math.max(3, S.aimDist ?? Math.min(d, full));
+  const key = JSON.stringify([st.hole, p.ball, S.hole.pin, S.club, S.aimYaw.toFixed(3), shape, traj, st.wind, aimAt.toFixed(2)]);
   const now = performance.now();
   if (key !== S.guideKey) { S.guideKey = key; S.guideAt = now; S.guide = undefined; }
   if (S.guide !== undefined) return S.guide;
   if (now - S.guideAt < 120) return null;            // wait for the aim to settle
-  const target = putt ? d + 0.4 : toPole ? S.aimDist : d, wind = putt ? [0, 0] : st.wind;
+  const target = putt && S.aimDist != null && poleMode(S.club, p.ball) ? S.aimDist + 0.4 : aimAt, wind = putt ? [0, 0] : st.wind;
   const reach = (pw) => {
     const r = simulateShot(S.hole, p.ball, S.aimYaw, S.club, pw, 0, wind, 0, shape, traj);
     if (r.outcome === "holed") return target;
@@ -1772,7 +1774,7 @@ function idealPower() {
     return (e[0] - bx) * Math.sin(S.aimYaw) + (e[1] - by) * Math.cos(S.aimYaw);
   };
   let lo = 0.02, hi = 1.0;
-  if (reach(hi) < target * 0.97) { S.guide = null; return null; }   // can't get there with this club
+  if (reach(hi) < target * 0.97) { S.guide = 100; return 100; }   // the club can't get there: full power is the most it has
   for (let i = 0; i < 13; i++) { const mid = (lo + hi) / 2; if (reach(mid) < target) lo = mid; else hi = mid; }
   S.guide = Math.round((lo + hi) * 50);
   return S.guide;
