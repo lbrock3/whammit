@@ -409,6 +409,8 @@ tools/               real-course importer (Python)
 
 MIT. Imported course data credits OpenStreetMap contributors (ODbL) and USGS 3DEP (public domain).
 
+**Hole flyover:** before anyone tees off on a hole, the camera flies the hole under its title banner. It starts above and behind the tee, follows the line of play round any doglegs, climbs over the middle of the hole and comes down on the green. The 3D view takes too long to draw for live motion, so the game draws a string of 6 to 14 stills along the flight, at 3/4 size in the enhanced look. Each one is drawn just before it's needed, and they play as a slow zoom into each still, fading into the next. A par 4 takes about 7 to 9 seconds. Any key, click or tap skips it, a shot being played ends it, and the Menu switch "Hole flyover before teeing off" turns it off.
+
 **Power guide:** a cyan mark (with a dot just outside the ring) shows the power a perfect swing needs with the club and aim you have: the ball comes to rest at the aimer, wherever it's pointed, at the pin or not, with wind, slope, roll and the shot shape included. The aimer is the spot you picked on the map or green. If you haven't picked one, it's the pin's distance along your aim, or the club's full reach when the pin is farther. For a putt, the ball rolls about a foot past the aimed spot. When the club can't get as far as the aimer, the mark sits at full power. Turn it off in the Menu.
 
 **Swing style:** pick *Hold and release (Links 386)* or *Three clicks* on the start screen (or in the Menu during a game). The choice is remembered on that device.

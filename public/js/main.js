@@ -568,7 +568,7 @@ function resetPlay() {
   S.swing.reset();
 }
 
-const busy = () => S.anim !== null || (S.banner !== null && S.banner[2]) || !!S.mullAsk;
+const busy = () => S.anim !== null || (S.banner !== null && S.banner[2]) || !!S.mullAsk || !!S.fly;
 let processing = false;
 
 async function processMessages() {
@@ -600,6 +600,8 @@ async function applyState(st) {
     const h = S.hole;
     const cl = st.cond && st.cond.label && cleanSettings(st.settings).weather === "misery" ? st.cond.label : st.cond && st.cond.wet ? "Rain" : "";
     S.banner = [`Hole ${h.number}  -  ${h.name ? h.name + "  -  " : ""}Par ${h.par}, ${h.yardage} yds`, cl ? 4.0 : 3.0, false, cl];
+    S.fly = null;
+    if (S.showFly && st.phase === "playing" && st.players.every(q => q.strokes === 0)) startFlyover(h);
     if (st.hole === 0 && st.tournament) S.notice = [`Official round: ${st.tournament.name}. Your card goes on the leaderboard as you play.`, 5];
     const dbl = st.players.filter(p => p.devastator === 2).map(p => p.name);
     const dev = st.players.filter(p => p.devastator && p.devastator !== 2).map(p => p.name);
@@ -752,6 +754,7 @@ function startAnim(m) {
     S.aimYaw = m.yaw;
     if (Math.abs(angDiff(S.aimYaw, S.viewYaw)) > 0.3) renderView();
   }
+  if (S.fly) endFlyover();
   S.anim = { m, path: m.result.path, i: 0, pid: m.pid };
   play(m.club === DEVASTATOR ? "boom" : !isPutter(m.club) ? "hit" : "tick");
   S.waitingShot = false;
@@ -997,6 +1000,7 @@ window.addEventListener("keydown", (e) => {
   if (S.mode !== "play") return;
   const tag = document.activeElement && document.activeElement.tagName;
   if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+  if (S.fly) { e.preventDefault(); endFlyover(); return; }   // any key skips the flyover
   const k = e.key;
   if ((k === "u" || k === "U") && earlyMulligan()) return;
   if (S.mullAsk) {
@@ -1037,6 +1041,7 @@ canvas.addEventListener("pointerdown", (e) => {
   if (document.activeElement === $("cw-input")) closeChat();
   if (S.mode !== "play") return;
   e.preventDefault();
+  if (S.fly) { endFlyover(); return; }   // a click or tap skips the flyover
   const r = canvas.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width * SW, y = (e.clientY - r.top) / r.height * SH;
   for (const b of [...S.buttons].reverse()) if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) { b.fn(); return; }
@@ -1097,7 +1102,8 @@ function update(dt) {
     S.anim.i += dt * 50 * (!isPutter(S.anim.m.club) ? 1 : 0.8);
     if (S.anim.i >= S.anim.path.length - 1) finishAnim();
   }
-  if (S.banner) { S.lastBanner = S.banner[0]; S.lastLead = S.banner[3] || ""; S.banner[1] -= dt; if (S.banner[1] <= 0) { S.banner = null; maybeAskMulligan(); } }
+  if (S.fly) updateFlyover(dt);
+  if (S.banner && !S.fly) { S.lastBanner = S.banner[0]; S.lastLead = S.banner[3] || ""; S.banner[1] -= dt; if (S.banner[1] <= 0) { S.banner = null; maybeAskMulligan(); } }
   if (S.mullAsk && !S.mullAsk.sent && S.pending.some(x => x.t === "shot")) S.mullAsk = null;
   if (S.devBanner && !S.banner) { S.devBanner[1] -= dt; if (S.devBanner[1] <= 0) S.devBanner = null; }
   if (S.mapTimer > 0) { S.mapTimer -= dt; if (S.mapTimer <= 0) S.showMap = false; }
@@ -1261,6 +1267,7 @@ function draw() {
     return;
   }
   const st = S.state;
+  if (S.fly && drawFlyover()) return;
   if (S.view) ctx.drawImage(S.view, 0, 0, SW, VH);
   else { ctx.fillStyle = "#285028"; ctx.fillRect(0, 0, SW, SH); }
   if (S.view && S.hole && S.hole.wet) drawRain();
@@ -1880,6 +1887,7 @@ function drawMenu() {
     [`Chat: ${S.chatStyle === "fade" ? "fading lines" : "text box window"}`, () => setChatStyle(S.chatStyle === "fade" ? "window" : "fade")],
     [`Swing: ${S.swingStyle === "links" ? "hold and release (Links 386)" : "three clicks"}`, () => setSwingStyle(S.swingStyle === "links" ? "three" : "links"), S.swing.state === "idle"],
     ...(wussHere() ? [[`Putting line (Wuss): ${S.showLine ? "on" : "off"}  (L)`, () => setLinePref(!S.showLine)]] : []),
+    [`Hole flyover before teeing off: ${S.showFly ? "on" : "off"}`, () => { S.showFly = !S.showFly; localStorage.setItem("fw386-fly", S.showFly ? "1" : "0"); if (!S.showFly && S.fly) endFlyover(); }, true],
     [`Power guide on the gauge: ${S.showGuide ? "on" : "off"}`, () => { S.showGuide = !S.showGuide; localStorage.setItem("fw386-guide", S.showGuide ? "1" : "0"); }, true],
     ...(TOUCH ? [] : [["Keyboard shortcuts  (?)", toggleKeys]]),
     ...(S.isHost && S.state && S.state.players.some(p => canKick(S.state.players, p)) ? [["Remove a player...", () => { S.kickMenu = true; }]] : []),
@@ -1892,6 +1900,89 @@ function drawMenu() {
   text("MENU", x + 12, y + 12, GOLD, FONT(8));
   hud(x, y, w, h);
   rows.forEach(([l, fn, ok], i) => button(l, x + 12, y + 30 + i * 26, w - 24, 21, fn, ok !== false, i === rows.length - 1 ? "gold" : "dark"));
+}
+// ---- hole flyover: before anyone tees off on a hole, the camera flies the hole from above and
+// behind the tee, along the line of play (round any doglegs), down to the green.  The 3D view
+// takes far too long to draw for live motion, so it draws a string of stills along the flight
+// (at 3/4 of the screen's size in the enhanced look, one just before it's needed) and plays
+// them as a slow zoom into each still, fading into the next.  Any key, click or tap skips it;
+// the Menu turns it off.
+S.showFly = localStorage.getItem("fw386-fly") !== "0";
+S.fly = null;
+const flyRenderers = {};
+const flyRes = () => GFX === "classic" ? 1 : 0.75;   // the enhanced stills at 3/4 size: about half the work, and it's moving
+const flyRenderer = () => flyRenderers[GFX + SW] ||= GFX === "classic" ? new Renderer(SW, SH) : new RendererPlus(Math.round(SW * 0.75), Math.round(SH * 0.75));   // the whole screen
+const FLY_AT = 0.62;   // how far down the screen the camera looks (the point ahead it's aimed at)
+function startFlyover(hole) {
+  const pts = [hole.tee, ...hole.route, hole.pin].map(p => [p[0], p[1]]);
+  const seg = []; let L = 0;
+  for (let i = 0; i + 1 < pts.length; i++) { const d = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); seg.push(d); L += d; }
+  if (L < 30) return;
+  // a point along the line of play, s yds from the tee (before the tee and past the pin it runs on straight)
+  const at = (sd) => {
+    if (sd <= 0) { const [a, b] = pts, u = [(b[0] - a[0]) / seg[0], (b[1] - a[1]) / seg[0]]; return [a[0] + u[0] * sd, a[1] + u[1] * sd]; }
+    for (let i = 0; i < seg.length; i++) {
+      if (sd <= seg[i] || i === seg.length - 1) { const a = pts[i], b = pts[i + 1], t = sd / seg[i]; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
+      sd -= seg[i];
+    }
+  };
+  const gz = (x, y) => hole.heightAt(Math.min(Math.max(x, 0), hole.W - 0.01), Math.min(Math.max(y, 0), hole.L - 0.01));
+  const N = Math.max(6, Math.min(14, Math.round(L / 36) + 3));
+  const s0 = -28, s1 = Math.max(L * 0.55, L - 55);
+  const scale = Math.min(1, 0.55 + L / 650);   // a par 3 flies lower
+  const cams = [];
+  for (let k = 0; k < N; k++) {
+    const u = k / (N - 1), sd = s0 + (s1 - s0) * u;
+    const [x, y] = at(sd);
+    const look = Math.min(L, sd + Math.max(70, Math.min(150, L * 0.4)));
+    const [lx, ly] = at(look);
+    const alt = (12 + 24 * Math.sin(Math.PI * Math.min(1, u * 1.1))) * scale + 6;
+    const z = Math.max(gz(x, y), gz((x + lx) / 2, (y + ly) / 2) - 2) + alt;
+    const d = Math.hypot(lx - x, ly - y), f = 430;
+    const horizon = Math.max(6, SH * FLY_AT + (gz(lx, ly) - z) / d * f);
+    cams.push(new Camera(x, y, z, Math.atan2(lx - x, ly - y), Math.round(horizon), f));
+  }
+  S.fly = { hole, cams, frames: [], t: 0, dur: Math.max(4, Math.min(7.5, 2.5 + L / 95)) };
+  renderFlyFrame(); renderFlyFrame();   // the first two before it starts
+}
+function renderFlyFrame() {
+  const F = S.fly; if (!F || F.frames.length >= F.cams.length) return;
+  const c0 = F.cams[F.frames.length], r = flyRes();
+  const img = flyRenderer().render(F.hole, r === 1 ? c0 : new Camera(c0.x, c0.y, c0.z, c0.yaw, c0.horizon * r, c0.f * r));
+  const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+  c.getContext("2d").putImageData(img, 0, 0);
+  F.frames.push(c);
+}
+function updateFlyover(dt) {
+  const F = S.fly, N = F.cams.length;
+  const pos = F.t / F.dur * (N - 1), k = Math.floor(pos);
+  // draw the still that'll be needed next (at most one a frame, so the game never stalls long)
+  if (F.frames.length < N && F.frames.length <= k + 2) renderFlyFrame();
+  if (F.frames.length > Math.min(N - 1, k + 1) || F.frames.length === N) F.t += Math.min(dt, 0.05);
+  if (F.t >= F.dur) endFlyover();
+}
+function endFlyover() {
+  S.fly = null;
+  if (S.banner && !S.banner[2]) S.banner[1] = Math.min(S.banner[1], 1.2);   // the hole's banner stays a moment after
+}
+function drawFlyover() {
+  const F = S.fly, N = F.cams.length;
+  const pos = Math.min(N - 1, F.t / F.dur * (N - 1)), k = Math.min(Math.floor(pos), F.frames.length - 1), a = pos - k;
+  if (k < 0) return false;
+  const fx = SW / 2, fy = SH * FLY_AT;
+  const zoomed = (c, z, alpha) => {
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(c, fx - fx * z, fy - fy * z, SW * z, SH * z);
+  };
+  ctx.imageSmoothingEnabled = true;
+  ctx.fillStyle = "#285028"; ctx.fillRect(0, 0, SW, SH);
+  zoomed(F.frames[k], 1 + 0.22 * a, 1);
+  if (F.frames[k + 1] && a > 0.45) zoomed(F.frames[k + 1], 1, (a - 0.45) / 0.55);   // the next still fades in at full size (smaller would show its edges)
+  ctx.globalAlpha = 1; ctx.imageSmoothingEnabled = false;
+  if (S.state && S.hole) drawHoleCard();
+  if (S.banner) drawBanner(S.banner[0], 150, undefined, S.banner[3] || "");
+  text(TOUCH ? "Tap to skip" : "Click or press any key to skip", SW / 2, SH - 22, "rgba(255,255,255,0.8)", FONT(8), "center");
+  return true;
 }
 function toggleGraphics() {
   GFX = GFX === "classic" ? "enhanced" : "classic";
