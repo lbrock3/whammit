@@ -1138,20 +1138,27 @@ const shotShape = () => isPutter(S.club) || !shapeOk(S.shape || 0) ? 0 : (S.shap
 // slice the same the other way.
 const SHAPE_BEND = { [-2]: [0.5, -0.5], [-1]: [0.34, -0.16], 0: [0, 0], 1: [-0.34, 0.16], 4: [-0.5, 0.5] };
 function drawShapeIcon(v, x, y, w, h, color) {
-  const [mid, end] = SHAPE_BEND[v], cx = x + w / 2, x0 = cx, y0 = y + h - 1.5;
+  const [mid, end] = Array.isArray(v) ? v : SHAPE_BEND[v], cx = x + w / 2, x0 = cx, y0 = y + h - 1.5;
   const x2 = cx + end * w, y2 = y + 2, y1 = y + h * 0.5;
   // a quadratic curve whose middle passes through cx + mid * w
   const qx = 2 * (cx + mid * w) - (x0 + x2) / 2;
   ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1.3; ctx.lineCap = "round";
   ctx.setLineDash([]);
   ctx.beginPath(); ctx.moveTo(x0, y0);
-  if (v === 0) ctx.lineTo(x2, y2); else ctx.quadraticCurveTo(qx, y1, x2, y2);
+  const flat = v === 0 || (Array.isArray(v) && !v[0] && !v[1]);
+  if (flat) ctx.lineTo(x2, y2); else ctx.quadraticCurveTo(qx, y1, x2, y2);
   ctx.stroke();
   // the arrowhead, along the curve's direction at its end
-  const ax = v === 0 ? 0 : x2 - qx, ay = v === 0 ? -1 : y2 - y1, al = Math.hypot(ax, ay) || 1, ux = ax / al, uy = ay / al;
+  const ax = flat ? 0 : x2 - qx, ay = flat ? -1 : y2 - y1, al = Math.hypot(ax, ay) || 1, ux = ax / al, uy = ay / al;
   ctx.beginPath(); ctx.moveTo(x2 + ux * 1.2, y2 + uy * 1.2);
   ctx.lineTo(x2 - ux * 4 - uy * 2.6, y2 - uy * 4 + ux * 2.6); ctx.lineTo(x2 - ux * 4 + uy * 2.6, y2 - uy * 4 - ux * 2.6); ctx.closePath(); ctx.fill();
   ctx.beginPath(); ctx.arc(x0, y0, 1.4, 0, 7); ctx.fill();   // the ball
+}
+// The lie's pull or push, as an arrow from the ball bending the way it will go (gold), bent more
+// the farther it moves the ball: from a slight curve at 1 yd to a hard one at 20 yds and beyond.
+function drawCurlIcon(dir, yds, x, y, w, h) {
+  const k = 0.35 + 0.65 * Math.min(1, yds / 20);
+  drawShapeIcon([0.1 * dir * k, 0.5 * dir * k], x, y, w, h, GOLD);
 }
 function drawShapeButtons() {
   if (!myTurn() || isPutter(S.club) || leonNow()) return;
@@ -1564,13 +1571,6 @@ function drawInfoStack() {
   text(windWords(st, aim), x + 28, yWind + 15, SUB, FONT(7, false));
 
   // lie
-  rrect(x, yLie, w, 26, 13, PANEL);
-  hud(x, yLie, w, 26);
-  const lx = x + 13, ly = yLie + 13;
-  const lc = lie !== null ? BASE_COLORS[lie] : BASE_COLORS[0];
-  ctx.fillStyle = `rgb(${lc[0]},${lc[1]},${lc[2]})`; ctx.beginPath(); ctx.arc(lx, ly, 10, 0, 7); ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.lineWidth = 1; ctx.stroke();
-  ctx.fillStyle = WHITE; ctx.beginPath(); ctx.arc(lx, ly - 1, 4.5, 0, 7); ctx.fill();
   let effect;
   const gs = GREEN_SPEEDS[cleanSettings(st.settings).greens], cnd = st.cond;
   const stimpNow = cnd ? cnd.stimp : gs.stimp;
@@ -1586,7 +1586,7 @@ function drawInfoStack() {
       : lieFor(lie, S.hole)[0] < 0.9 ? `Less spin: ${less}, runs out` : `About ${Math.round((1 - m) * 100)}% less distance`;
   }
   // the slope of the lie, against the aim: ball above or below the feet, uphill or downhill
-  let slopeTag = "";
+  let slopeTag = "", curl = null;   // curl: [-1 left / +1 right, yds] when the lie will move the ball off line
   if (!putting && lie !== null && lie !== TEE) {
     const [bx, by] = p.ball, yawNow = mine ? S.aimYaw : (S.remoteAim ?? S.aimYaw);
     const side = sideSlope(S.hole, bx, by, yawNow), up = upSlope(S.hole, bx, by, yawNow);
@@ -1596,12 +1596,23 @@ function drawInfoStack() {
     slopeTag = parts.join(" \u00B7 ") || "flat";
     if (Math.abs(side) >= 0.01 && !leonNow()) {
       const yds = Math.round(Math.abs(side) * 1.3 * (S.shape === 2 || S.shape === 5 ? 0.5 * clubMax(club) : carryOf(club)));
+      if (yds >= 1) curl = [side > 0 ? -1 : 1, yds];
       if (yds >= 1) effect = `${side > 0 ? "Pulls left" : "Pushes right"} ~${yds} yd${yds === 1 ? "" : "s"}` + (effect.startsWith("Clean") ? "" : ` \u00B7 ${effect.replace(/^About /, "").replace(/^Less spin: about /, "").replace(/, runs out$/, "").replace(/ less distance$/, " shorter")}`);
     }
   }
   if (!putting && p.mud && lie !== TEE && lie !== GREEN && !leonNow())
-    effect = `Mud ball (${p.mud > 0 ? "left" : "right"} side): it'll squirt ${p.mud > 0 ? "right" : "left"}, a little shorter`;
-  if (leonNow()) effect = "Leon Mode: a worm burner, about 150 yds";
+    { effect = `Mud ball: squirts ${p.mud > 0 ? "right" : "left"}, a little shorter`; curl = [p.mud > 0 ? 1 : -1, 15]; }
+  if (leonNow()) { effect = "Leon Mode: a worm burner, about 150 yds"; curl = null; }
+  // the pill, a little wider when it carries the left / right arrow
+  const lw = curl ? w + 20 : w;
+  rrect(x, yLie, lw, 26, 13, PANEL);
+  hud(x, yLie, lw, 26);
+  const lx = x + 13, ly = yLie + 13;
+  const lc = lie !== null ? BASE_COLORS[lie] : BASE_COLORS[0];
+  ctx.fillStyle = `rgb(${lc[0]},${lc[1]},${lc[2]})`; ctx.beginPath(); ctx.arc(lx, ly, 10, 0, 7); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = WHITE; ctx.beginPath(); ctx.arc(lx, ly - 1, 4.5, 0, 7); ctx.fill();
+  if (curl) drawCurlIcon(curl[0], curl[1], x + lw - 21, yLie + 5, 14, 16);
   const nm = lie !== null ? lieName(lie, S.hole) : "-";
   text(nm, x + 28, yLie + 4, WHITE, FONT(9.5));
   if (slopeTag) text(slopeTag, x + 28 + textW(nm, FONT(9.5)) + 6, yLie + 5, GOLD, FONT(7.5));
