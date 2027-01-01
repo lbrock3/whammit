@@ -1132,13 +1132,38 @@ function clubMax(club = S.club, shape = S.shape) {
 function clampAim() { if (S.aimDist != null) S.aimDist = Math.min(S.aimDist, clubMax()); }
 function setShape(v) { if (myTurn() && S.swing.state === "idle") { S.shape = shapeOk(v) ? v : 0; clampAim(); sendAim(); play("tick"); } }
 const shotShape = () => isPutter(S.club) || !shapeOk(S.shape || 0) ? 0 : (S.shape || 0);
+// The ball's flight for each shape, from behind a right-handed golfer (up the icon is toward the
+// target): [how far it starts off the aim line, where it finishes], as a share of the icon's width.
+// A draw starts right and curves back left, a hook starts right and bends hard left; a fade and a
+// slice the same the other way.
+const SHAPE_BEND = { [-2]: [0.5, -0.5], [-1]: [0.34, -0.16], 0: [0, 0], 1: [-0.34, 0.16], 4: [-0.5, 0.5] };
+function drawShapeIcon(v, x, y, w, h, color) {
+  const [mid, end] = SHAPE_BEND[v], cx = x + w / 2, x0 = cx, y0 = y + h - 1.5;
+  const x2 = cx + end * w, y2 = y + 2, y1 = y + h * 0.5;
+  // a quadratic curve whose middle passes through cx + mid * w
+  const qx = 2 * (cx + mid * w) - (x0 + x2) / 2;
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1.3; ctx.lineCap = "round";
+  ctx.setLineDash([]);
+  ctx.beginPath(); ctx.moveTo(x0, y0);
+  if (v === 0) ctx.lineTo(x2, y2); else ctx.quadraticCurveTo(qx, y1, x2, y2);
+  ctx.stroke();
+  // the arrowhead, along the curve's direction at its end
+  const ax = v === 0 ? 0 : x2 - qx, ay = v === 0 ? -1 : y2 - y1, al = Math.hypot(ax, ay) || 1, ux = ax / al, uy = ay / al;
+  ctx.beginPath(); ctx.moveTo(x2 + ux * 1.2, y2 + uy * 1.2);
+  ctx.lineTo(x2 - ux * 4 - uy * 2.6, y2 - uy * 4 + ux * 2.6); ctx.lineTo(x2 - ux * 4 + uy * 2.6, y2 - uy * 4 - ux * 2.6); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.arc(x0, y0, 1.4, 0, 7); ctx.fill();   // the ball
+}
 function drawShapeButtons() {
   if (!myTurn() || isPutter(S.club) || leonNow()) return;
   const idle = S.swing.state === "idle";
   // the column grows upward from the bottom row, level with Low / To pin
   const list = SHAPES.filter(([v]) => shapeOk(v));
-  list.forEach(([v, label], i) =>
-    button(label, SW - 216, 318 + (i - (list.length - 4)) * 22, 56, 18, () => setShape(v), idle || (S.shape || 0) === v, (S.shape || 0) === v ? "gold" : "dark"));
+  list.forEach(([v, label], i) => {
+    const y = 318 + (i - (list.length - 4)) * 22, on = (S.shape || 0) === v, en = idle || on;
+    const icon = SHAPE_BEND[v] !== undefined;
+    button(label, SW - 216, y, 56, 18, () => setShape(v), en, on ? "gold" : "dark", icon ? 5 : 0);
+    if (icon) drawShapeIcon(v, SW - 216 + 3, y + 2, 12, 14, !en ? "#7b8798" : on ? INK : WHITE);
+  });
   // trajectory: high / normal / low (not for chips or flops)
   if (ownFlight()) return;
   const tl = [[1, "High"], [0, "Normal"], [-1, "Low"]];
@@ -1178,10 +1203,10 @@ function rrect(x, y, w, h, r, fill) {
 function hit(x, y, w, h, fn) { S.buttons.push({ x, y, w, h, fn }); }
 function hud(x, y, w, h) { S.hud.push({ x, y, w, h }); }
 // flat broadcast button; kind: "dark" | "gold" | "green"
-function button(label, x, y, w, h, fn, enabled = true, kind = "dark") {
+function button(label, x, y, w, h, fn, enabled = true, kind = "dark", dx = 0) {
   const bg = !enabled ? "rgba(9,18,30,0.5)" : kind === "gold" ? GOLD : kind === "green" ? "#8be08b" : PANEL;
   rrect(x, y, w, h, 3, bg);
-  text(label, x + w / 2, y + (h - 9) / 2, !enabled ? "#7b8798" : kind === "dark" ? WHITE : INK, FONT(8.5), "center");
+  text(label, x + w / 2 + dx, y + (h - 9) / 2, !enabled ? "#7b8798" : kind === "dark" ? WHITE : INK, FONT(8.5), "center");
   if (enabled) hit(x, y, w, h, fn);
   hud(x, y, w, h);
 }
