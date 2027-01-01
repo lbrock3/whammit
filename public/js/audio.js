@@ -1,5 +1,24 @@
-// Tiny synthesized sound effects (no audio files needed).
+// Tiny synthesized sound effects, plus a few recorded clips (public/sounds).
 let ctx = null;
+const CLIPS = { devastate: "/sounds/devastate_brutal.mp3", gl: "/sounds/GL.mp3" };
+const clipBuf = {};
+let clipsLoading = false;
+function loadClips() {
+  if (clipsLoading || !ctx) return;
+  clipsLoading = true;
+  for (const [k, url] of Object.entries(CLIPS))
+    fetch(url).then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => ctx.decodeAudioData(b, ok, no)))
+      .then(buf => { clipBuf[k] = buf; }).catch(() => {});
+}
+// play a recorded clip; false if it isn't loaded (yet), so the caller can fall back
+export function playClip(name, vol = 1) {
+  if (!ctx || ctx.state !== "running" || !clipBuf[name]) return false;
+  const src = ctx.createBufferSource(), g = ctx.createGain();
+  src.buffer = clipBuf[name]; g.gain.value = vol;
+  src.connect(g).connect(ctx.destination);
+  src.start();
+  return true;
+}
 
 export function unlockAudio() {
   if (!ctx) {
@@ -8,6 +27,7 @@ export function unlockAudio() {
     ctx = new AC();
   }
   if (ctx.state === "suspended") ctx.resume();
+  loadClips();
 }
 
 function noiseBuffer(sec) {

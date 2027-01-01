@@ -7,7 +7,7 @@ import { planDrive } from "/shared/drive_plan.js";
 const DEV_RED = "#e01818";
 import { Renderer, Camera, shotCamera, renderOverhead, contourColor, CONTOUR_STOPS } from "./render.js";
 import { RendererPlus } from "./render_plus.js";
-import { unlockAudio, play } from "./audio.js";
+import { unlockAudio, play, playClip } from "./audio.js";
 import { Voice } from "./voice.js";
 import { ChatWindow } from "./chatwin.js";
 import { openBuilder } from "./builder.js";
@@ -757,7 +757,8 @@ function startAnim(m) {
   }
   if (S.fly) endFlyover();
   S.anim = { m, path: m.result.path, i: 0, pid: m.pid };
-  play(m.club === DEVASTATOR ? "boom" : !isPutter(m.club) ? "hit" : "tick");
+  if (m.club === DEVASTATOR) { if (!playClip("devastate")) play("boom"); }   // the Devastator and the Double Devastator
+  else play(!isPutter(m.club) ? "hit" : "tick");
   S.waitingShot = false;
 }
 
@@ -781,9 +782,34 @@ function finishAnim() {
     if (m.scoreMsg) text += "  \u00B7  " + m.scoreMsg;
     if (m.tapIn) play("cup");
   }
+  if (overTheGreen(m)) playClip("gl");
   S.banner = [text, 2.4, true, lead];
   S.lastShotPid = m.pid;
 }
+
+// Did the shot go over the green?  Played from off the green, it finishes off the green (or in
+// the water or the woods) behind it: past the green's back edge on the line from the ball to the
+// pin, and not far off to one side.
+function overTheGreen(m) {
+  const r = m.result, h = S.hole;
+  if (!h || !h.pin || isPutter(m.club) || m.leon || r.outcome === "holed" || !r.path || !r.path.length) return false;
+  const s0 = r.path[0], e = r.outcome === "ok" && r.end ? r.end : r.path[r.path.length - 1];   // water, woods: where it went in
+  if (h.terrainAt(s0[0], s0[1]) === GREEN) return false;
+  if (r.outcome === "ok" && (r.lie === GREEN || h.terrainAt(e[0], e[1]) === GREEN)) return false;
+  const [px, py] = h.pin, dx = px - s0[0], dy = py - s0[1], L = Math.hypot(dx, dy);
+  if (L < 5) return false;
+  const ux = dx / L, uy = dy / L;
+  // the green's back edge beyond the pin, along the line (the fringe counts as green here)
+  let back = 0;
+  for (let t = 0; t < 60; t += 0.5) {
+    const c = h.terrainAt(px + ux * t, py + uy * t);
+    if (c === GREEN || c === FRINGE) back = t; else if (t - back > 2) break;
+  }
+  const ex = e[0] - px, ey = e[1] - py;
+  const along = ex * ux + ey * uy, side = Math.abs(ex * uy - ey * ux);
+  return along > back + 1 && side < 20 + 0.3 * along && along < 80;
+}
+S.overTheGreen = overTheGreen;   // for the tests
 
 // where the ball finished, for the message after a shot
 const LIE_PHRASE = ["In the rough", "In the fairway", "On the green", "In a bunker", "In the water", "On the tee", "On the fringe", "In the pine straw", "On the cart path"];

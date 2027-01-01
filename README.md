@@ -233,6 +233,8 @@ Make an **eagle or better** and you earn the **Double Devastator** instead: the 
 
 **Wuss perk: the putting line.** Players on Wuss get a **Show line** button (or press **L**) when putting. It draws the curve the ball will actually roll from where you're aiming, bending with the slope, at the suggested power: yellow if it misses, blue when it drops. A blue ring shows where to aim and dotted blue shows the holing line until you're on it, and the line says how much power to use. The game works it out with the same physics the server uses, so following it sinks the putt (as long as the third click lands in the perfect zone). Switch it on or off at any time, not just while putting, with **L** or Menu → **Putting line (Wuss)**; the choice is remembered for next time.
 
+
+Hitting the Devastator or the Double Devastator plays the *devastate_brutal* clip, and a shot that goes over the green (it finishes past the back edge, off the green, on the line to the pin) plays *GL*. The clips are in `public/sounds/`.
 ### Three putters
 
 | Putter | 100% rolls (flat green) | Best for |
