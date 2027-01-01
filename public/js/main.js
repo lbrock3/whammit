@@ -1137,12 +1137,12 @@ const shotShape = () => isPutter(S.club) || !shapeOk(S.shape || 0) ? 0 : (S.shap
 // A draw starts right and curves back left, a hook starts right and bends hard left; a fade and a
 // slice the same the other way.
 const SHAPE_BEND = { [-2]: [0.5, -0.5], [-1]: [0.34, -0.16], 0: [0, 0], 1: [-0.34, 0.16], 4: [-0.5, 0.5] };
-function drawShapeIcon(v, x, y, w, h, color) {
+function drawShapeIcon(v, x, y, w, h, color, lw = 1.3) {
   const [mid, end] = Array.isArray(v) ? v : SHAPE_BEND[v], cx = x + w / 2, x0 = cx, y0 = y + h - 1.5;
   const x2 = cx + end * w, y2 = y + 2, y1 = y + h * 0.5;
   // a quadratic curve whose middle passes through cx + mid * w
   const qx = 2 * (cx + mid * w) - (x0 + x2) / 2;
-  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1.3; ctx.lineCap = "round";
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = lw; ctx.lineCap = "round";
   ctx.setLineDash([]);
   ctx.beginPath(); ctx.moveTo(x0, y0);
   const flat = v === 0 || (Array.isArray(v) && !v[0] && !v[1]);
@@ -1154,11 +1154,13 @@ function drawShapeIcon(v, x, y, w, h, color) {
   ctx.lineTo(x2 - ux * 4 - uy * 2.6, y2 - uy * 4 + ux * 2.6); ctx.lineTo(x2 - ux * 4 + uy * 2.6, y2 - uy * 4 - ux * 2.6); ctx.closePath(); ctx.fill();
   ctx.beginPath(); ctx.arc(x0, y0, 1.4, 0, 7); ctx.fill();   // the ball
 }
-// The lie's pull or push, as an arrow from the ball bending the way it will go (gold), bent more
-// the farther it moves the ball: from a slight curve at 1 yd to a hard one at 20 yds and beyond.
+// The lie's pull or push, as an arrow from the ball bending the way it will go, in three steps of
+// severity so it reads at a glance: mild (under 6 yds) a gentle gold curve, moderate (6-14 yds)
+// an orange bend, severe (15 yds and more) a hard red hook or slice with a thicker line.
+const CURL_LEVELS = [[6, 0.42, null, 1.3], [15, 0.72, "#FF9A3C", 1.7], [Infinity, 1.0, "#FF5A4E", 2.2]];
 function drawCurlIcon(dir, yds, x, y, w, h) {
-  const k = 0.35 + 0.65 * Math.min(1, yds / 20);
-  drawShapeIcon([0.1 * dir * k, 0.5 * dir * k], x, y, w, h, GOLD);
+  const [, k, col, lw] = CURL_LEVELS.find(([lim]) => yds < lim);
+  drawShapeIcon([0.14 * dir * k, 0.55 * dir * k], x, y, w, h, col || GOLD, lw);   // (GOLD is defined further down)
 }
 function drawShapeButtons() {
   if (!myTurn() || isPutter(S.club) || leonNow()) return;
