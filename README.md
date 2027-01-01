@@ -414,6 +414,7 @@ MIT. Imported course data credits OpenStreetMap contributors (ODbL) and USGS 3DE
 - **Smooth playback:** every screen frame, the two stills either side of the camera are rebuilt as points in 3D and redrawn from the camera's true position in between. The camera's path is a smooth curve through the stills' positions, heights and headings. So the ground, trees and greens move past with real parallax at the screen's full frame rate, with no zooming or cross-fading.
 - **Timing:** a par 4 takes about 7 to 9 seconds.
 - **Skipping:** any key, click or tap skips it, a shot being played ends it, and the Menu switch "Hole flyover before teeing off" turns it off.
+- **Replaying:** Menu > "Replay this hole's flyover" plays it again at any point on the hole you're on, under the hole's banner. It's greyed out while a shot, its result banner or the mulligan question is showing, or mid-swing.
 
 **Power guide:** a cyan mark (with a dot just outside the ring) shows the power a perfect swing needs with the club and aim you have: the ball comes to rest at the aimer, wherever it's pointed, at the pin or not, with wind, slope, roll and the shot shape included. The aimer is the spot you picked on the map or green. If you haven't picked one, it's the pin's distance along your aim, or the club's full reach when the pin is farther. For a putt, the ball rolls about a foot past the aimed spot. When the club can't get as far as the aimer, the mark sits at full power. Turn it off in the Menu.
 

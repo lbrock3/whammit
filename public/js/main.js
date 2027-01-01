@@ -1887,6 +1887,7 @@ function drawMenu() {
     [`Chat: ${S.chatStyle === "fade" ? "fading lines" : "text box window"}`, () => setChatStyle(S.chatStyle === "fade" ? "window" : "fade")],
     [`Swing: ${S.swingStyle === "links" ? "hold and release (Links 386)" : "three clicks"}`, () => setSwingStyle(S.swingStyle === "links" ? "three" : "links"), S.swing.state === "idle"],
     ...(wussHere() ? [[`Putting line (Wuss): ${S.showLine ? "on" : "off"}  (L)`, () => setLinePref(!S.showLine)]] : []),
+    ["Replay this hole's flyover", replayFlyover, !!S.hole && !busy() && S.swing.state === "idle" && !!S.state && S.state.phase === "playing"],   // not while a shot or its banner is playing
     [`Hole flyover before teeing off: ${S.showFly ? "on" : "off"}`, () => { S.showFly = !S.showFly; localStorage.setItem("fw386-fly", S.showFly ? "1" : "0"); if (!S.showFly && S.fly) endFlyover(); }, true],
     [`Power guide on the gauge: ${S.showGuide ? "on" : "off"}`, () => { S.showGuide = !S.showGuide; localStorage.setItem("fw386-guide", S.showGuide ? "1" : "0"); }, true],
     ...(TOUCH ? [] : [["Keyboard shortcuts  (?)", toggleKeys]]),
@@ -1948,6 +1949,14 @@ function startFlyover(hole) {
   }
   S.fly = { hole, cams, frames: [], t: 0, dur: Math.max(4, Math.min(7.5, 2.5 + L / 95)) };
   renderFlyFrame(); renderFlyFrame();   // the first two before it starts
+}
+// Menu > Replay this hole's flyover: the same flight, any time on the hole, under the hole's banner
+function replayFlyover() {
+  S.menuOpen = false;
+  const h = S.hole; if (!h) return;
+  S.banner = [`Hole ${h.number}  -  ${h.name ? h.name + "  -  " : ""}Par ${h.par}, ${h.yardage} yds`, 3.0, false, ""];
+  startFlyover(h);
+  if (!S.fly) S.banner = null;
 }
 function renderFlyFrame() {
   const F = S.fly; if (!F || F.frames.length >= F.cams.length) return;
