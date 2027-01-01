@@ -1,22 +1,28 @@
 // Tiny synthesized sound effects, plus a few recorded clips (public/sounds).
 let ctx = null;
-const CLIPS = { devastate: "/sounds/devastate_brutal.mp3", gl: "/sounds/GL.mp3" };
+const CLIP_FILES = ["devastate_brutal", "GL", "left_shoulder", "pos", "loins", "oof", "hat_flew_off", "top_came_off",
+  "reckless_driving", "punch_yo_mama", "monkey_nuts", "lack_of_respect", "attention_getter", "diablo_sandwich"];
 const clipBuf = {};
-let clipsLoading = false;
+let clipsLoading = false, current = null;
 function loadClips() {
   if (clipsLoading || !ctx) return;
   clipsLoading = true;
-  for (const [k, url] of Object.entries(CLIPS))
-    fetch(url).then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => ctx.decodeAudioData(b, ok, no)))
+  for (const k of CLIP_FILES)
+    fetch(`/sounds/${k}.mp3`).then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => ctx.decodeAudioData(b, ok, no)))
       .then(buf => { clipBuf[k] = buf; }).catch(() => {});
 }
-// play a recorded clip; false if it isn't loaded (yet), so the caller can fall back
-export function playClip(name, vol = 1) {
-  if (!ctx || ctx.state !== "running" || !clipBuf[name]) return false;
+// Play one recorded clip: a name, or a list to pick one from at random.  Only one clip plays
+// at a time (a new one cuts off the last).  False if none is loaded yet, so the caller can fall back.
+export function playClip(names, vol = 1) {
+  if (!ctx || ctx.state !== "running") return false;
+  const ready = [].concat(names).filter(n => clipBuf[n]);
+  if (!ready.length) return false;
+  if (current) { try { current.stop(); } catch (e) {} current = null; }
   const src = ctx.createBufferSource(), g = ctx.createGain();
-  src.buffer = clipBuf[name]; g.gain.value = vol;
+  src.buffer = clipBuf[ready[Math.floor(Math.random() * ready.length)]]; g.gain.value = vol;
   src.connect(g).connect(ctx.destination);
-  src.start();
+  src.onended = () => { if (current === src) current = null; };
+  src.start(); current = src;
   return true;
 }
 

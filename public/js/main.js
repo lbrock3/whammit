@@ -1,5 +1,5 @@
 // Just Tap It In browser client.
-import { Course, useTees, GREEN, FRINGE, SAND, TEE, TERRAIN_NAMES, BASE_COLORS } from "/shared/course.js";
+import { Course, useTees, GREEN, FRINGE, SAND, TEE, ROUGH, STRAW, HEATHER, TERRAIN_NAMES, BASE_COLORS } from "/shared/course.js";
 import { CLUBS, PUTTER, DEVASTATOR, DOUBLE_BOOST, devBoost, TRAJ, trajCarry, SURFACE, lieFor, lieName, suggestClub, suggestClubFor, suggestPutter, sideSlope, upSlope, isPutter, putterReach, simulateShot, PUNCH, punchOk, tourBoost } from "/shared/physics.js";
 import { WIND_LEVELS, GREEN_SPEEDS, GREEN_FIRMNESS, WEATHER, holeConditions, MULLIGAN_RULES, SCORING, TAP_INS, HOLE_SETS, cleanSettings, describeSettings, mulligansLeft, skinsResult, matchResult } from "/shared/settings.js";
 import { findPuttLine } from "/shared/puttline.js";
@@ -757,7 +757,7 @@ function startAnim(m) {
   }
   if (S.fly) endFlyover();
   S.anim = { m, path: m.result.path, i: 0, pid: m.pid };
-  if (m.club === DEVASTATOR) { if (!playClip("devastate")) play("boom"); }   // the Devastator and the Double Devastator
+  if (m.club === DEVASTATOR) { if (!playClip("devastate_brutal")) play("boom"); }   // the Devastator and the Double Devastator
   else play(!isPutter(m.club) ? "hit" : "tick");
   S.waitingShot = false;
 }
@@ -782,9 +782,53 @@ function finishAnim() {
     if (m.scoreMsg) text += "  \u00B7  " + m.scoreMsg;
     if (m.tapIn) play("cup");
   }
-  if (overTheGreen(m)) playClip("gl");
+  const clips = shotClips(m);
+  if (clips) playClip(clips);
   S.banner = [text, 2.4, true, lead];
   S.lastShotPid = m.pid;
+}
+
+// The clip(s) for how a shot turned out, one event per shot (the first that fits):
+// an ace; the water, or out of bounds; a drive in the rough or the woods; over the green;
+// a bad shot; a good shot; a putt left short; a missed putt.  A list: one is picked at random.
+const CLIP_SETS = {
+  ace: "left_shoulder", water: "punch_yo_mama", reckless: "reckless_driving", over: "GL",
+  bad: ["pos", "loins", "oof", "hat_flew_off", "top_came_off"], good: ["attention_getter", "diablo_sandwich"],
+  short: "lack_of_respect", missed: "monkey_nuts",
+};
+function shotClips(m) {
+  const k = shotEvent(m);
+  return k ? CLIP_SETS[k] : null;
+}
+function shotEvent(m) {
+  const r = m.result, h = S.hole;
+  if (!h || !h.pin || !r || !r.path || !r.path.length) return null;
+  const s0 = r.path[0], startLie = h.terrainAt(s0[0], s0[1]);
+  const e = r.outcome === "ok" && r.end ? r.end : r.path[r.path.length - 1];
+  const [px, py] = h.pin, before = Math.hypot(px - s0[0], py - s0[1]), after = Math.hypot(px - e[0], py - e[1]);
+  const putt = isPutter(m.club), drive = !putt && startLie === TEE && h.par >= 4;
+  if (r.outcome === "holed" && m.scoreMsg === "Hole in one!") return "ace";
+  if (r.outcome === "water" || (r.outcome === "woods" && !drive)) return "water";
+  if (drive && (r.outcome === "woods" || r.lie === ROUGH || r.lie === STRAW || r.lie === HEATHER)) return "reckless";
+  if (putt) {
+    if (r.outcome === "holed") return before * 3 >= 20 ? "good" : null;       // a long one dropped
+    const ux = (px - s0[0]) / (before || 1), uy = (py - s0[1]) / (before || 1);
+    if ((e[0] - px) * ux + (e[1] - py) * uy < -0.15) return "short";          // never reached the hole
+    return before * 3 <= 30 ? "missed" : null;                                // a long lag past the hole isn't a miss
+  }
+  if (overTheGreen(m)) return "over";
+  if (r.outcome === "holed") return "good";                                   // holed from off the green
+  if (!m.leon) {
+    // bad: off a tree, into a bunker, the pine straw or the heather, further from the pin than
+    // before, or a full-ish swing that went well under half as far as it should (a duff)
+    const full = m.shape !== 2 && m.shape !== 3 && m.shape !== 5;
+    const want = CLUBS[m.club][1] * tourBoost(m.club, h) * (m.power || 1) * trajCarry(m.traj || 0);
+    if (r.hitTree || r.lie === SAND || r.lie === STRAW || r.lie === HEATHER || (before > 10 && after > before + 1) ||
+        (full && (m.power || 0) >= 0.5 && r.total < 0.45 * Math.min(want, before))) return "bad";
+  }
+  // good: an approach or chip that finishes on the green close to the pin
+  if (r.lie === GREEN && after <= Math.max(3, 0.07 * before) && before > 15) return "good";
+  return null;
 }
 
 // Did the shot go over the green?  Played from off the green, it finishes off the green (or in
@@ -809,7 +853,7 @@ function overTheGreen(m) {
   const along = ex * ux + ey * uy, side = Math.abs(ex * uy - ey * ux);
   return along > back + 1 && side < 20 + 0.3 * along && along < 80;
 }
-S.overTheGreen = overTheGreen;   // for the tests
+S.overTheGreen = overTheGreen; S.shotEvent = shotEvent;   // for the tests
 
 // where the ball finished, for the message after a shot
 const LIE_PHRASE = ["In the rough", "In the fairway", "On the green", "In a bunker", "In the water", "On the tee", "On the fringe", "In the pine straw", "On the cart path"];

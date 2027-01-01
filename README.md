@@ -234,7 +234,21 @@ Make an **eagle or better** and you earn the **Double Devastator** instead: the 
 **Wuss perk: the putting line.** Players on Wuss get a **Show line** button (or press **L**) when putting. It draws the curve the ball will actually roll from where you're aiming, bending with the slope, at the suggested power: yellow if it misses, blue when it drops. A blue ring shows where to aim and dotted blue shows the holing line until you're on it, and the line says how much power to use. The game works it out with the same physics the server uses, so following it sinks the putt (as long as the third click lands in the perfect zone). Switch it on or off at any time, not just while putting, with **L** or Menu → **Putting line (Wuss)**; the choice is remembered for next time.
 
 
-Hitting the Devastator or the Double Devastator plays the *devastate_brutal* clip, and a shot that goes over the green (it finishes past the back edge, off the green, on the line to the pin) plays *GL*. The clips are in `public/sounds/`.
+### Sound clips
+
+Recorded clips (in `public/sounds/`) play for these events. Each event plays one clip, picked at random when it has several, and a new clip cuts off one still playing.
+
+- **The Devastator or the Double Devastator**, as it's struck: *devastate_brutal*
+- **Hole in one:** *left_shoulder*
+- **Into the water, or out of bounds** (into the woods from anywhere but the tee of a par 4 or 5): *punch_yo_mama*
+- **A drive in the rough, the pine straw, the heather or the woods** (a tee shot on a par 4 or 5): *reckless_driving*
+- **Over the green** (it finishes past the back edge, off the green, on the line to the pin): *GL*
+- **A bad shot** (off a tree; into a bunker, pine straw or heather; further from the pin than before; or a duff, a full swing that goes well under half as far as it should): *pos*, *loins*, *oof*, *hat_flew_off* or *top_came_off*
+- **A good shot** (an approach or chip that stops on the green within about 7% of its distance of the pin, holed from off the green, or a putt of 20 ft or more holed): *attention_getter* or *diablo_sandwich*
+- **A putt left short** of the hole: *lack_of_respect*
+- **A missed putt** (past the hole, from 30 ft or closer): *monkey_nuts*
+
+Only the first of these that fits a shot plays.
 ### Three putters
 
 | Putter | 100% rolls (flat green) | Best for |
