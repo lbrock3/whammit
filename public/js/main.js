@@ -1904,14 +1904,18 @@ function drawMenu() {
 // ---- hole flyover: before anyone tees off on a hole, the camera flies the hole from above and
 // behind the tee, along the line of play (round any doglegs), down to the green.  The 3D view
 // takes far too long to draw for live motion, so it draws a string of stills along the flight
-// (at 3/4 of the screen's size in the enhanced look, one just before it's needed) and plays
-// them as a slow zoom into each still, fading into the next.  Any key, click or tap skips it;
-// the Menu turns it off.
+// (smaller than the screen, all of them before it starts moving), keeping each one's depth.  Every
+// screen frame it then rebuilds the two stills either side of the camera as points in 3D and
+// redraws them from the camera's true position in between (the path smoothed through the stills'
+// cameras), so the ground, trees and greens move with real parallax.  Any key, click or tap
+// skips it; the Menu turns it off.
 S.showFly = localStorage.getItem("fw386-fly") !== "0";
 S.fly = null;
 const flyRenderers = {};
-const flyRes = () => GFX === "classic" ? 1 : 0.75;   // the enhanced stills at 3/4 size: about half the work, and it's moving
-const flyRenderer = () => flyRenderers[GFX + SW] ||= GFX === "classic" ? new Renderer(SW, SH) : new RendererPlus(Math.round(SW * 0.75), Math.round(SH * 0.75));   // the whole screen
+const FLY_RES = 0.75;   // the stills at 3/4 of the screen: quick enough to draw, and cheap to redraw in 3D every frame
+const flyRes = () => FLY_RES;
+const FLY_OVER = 0.84;   // the stills' focal length against the screen's: about 20% wider
+const flyRenderer = () => flyRenderers[GFX + SW] ||= GFX === "classic" ? new Renderer(Math.round(SW * FLY_RES), Math.round(SH * FLY_RES)) : new RendererPlus(Math.round(SW * FLY_RES), Math.round(SH * FLY_RES));
 const FLY_AT = 0.62;   // how far down the screen the camera looks (the point ahead it's aimed at)
 function startFlyover(hole) {
   const pts = [hole.tee, ...hole.route, hole.pin].map(p => [p[0], p[1]]);
@@ -1947,38 +1951,97 @@ function startFlyover(hole) {
 }
 function renderFlyFrame() {
   const F = S.fly; if (!F || F.frames.length >= F.cams.length) return;
-  const c0 = F.cams[F.frames.length], r = flyRes();
-  const img = flyRenderer().render(F.hole, r === 1 ? c0 : new Camera(c0.x, c0.y, c0.z, c0.yaw, c0.horizon * r, c0.f * r));
-  const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
-  c.getContext("2d").putImageData(img, 0, 0);
-  F.frames.push(c);
+  const c0 = F.cams[F.frames.length], r = flyRes(), R = flyRenderer();
+  // the still is drawn a little wider than the screen (FLY_OVER), so as the camera turns between
+  // stills there's picture at the edges to draw from
+  const dcam = new Camera(c0.x, c0.y, c0.z, c0.yaw, c0.horizon * r, c0.f * r), yc = SH * r * FLY_AT;
+  const cam = new Camera(c0.x, c0.y, c0.z, c0.yaw, Math.round(yc + (dcam.horizon - yc) * FLY_OVER), dcam.f * FLY_OVER);   // (a whole-pixel horizon: the classic sky needs one)
+  const img = R.render(F.hole, cam);
+  F.frames.push({ cam, dcam, rgba: new Uint32Array(img.data.slice().buffer), z: R.zbuf.slice(), W: img.width, H: img.height });
 }
 function updateFlyover(dt) {
   const F = S.fly, N = F.cams.length;
   const pos = F.t / F.dur * (N - 1), k = Math.floor(pos);
-  // draw the still that'll be needed next (at most one a frame, so the game never stalls long)
-  if (F.frames.length < N && F.frames.length <= k + 2) renderFlyFrame();
-  if (F.frames.length > Math.min(N - 1, k + 1) || F.frames.length === N) F.t += Math.min(dt, 0.05);
+  // all the stills are drawn before the camera moves (one a screen frame, about a tenth of a second
+  // each, while the first sits still under the hole's banner), so the flight itself never stutters
+  if (F.frames.length < N) { renderFlyFrame(); return; }
+  F.t += Math.min(dt, 0.05);
   if (F.t >= F.dur) endFlyover();
 }
 function endFlyover() {
   S.fly = null;
   if (S.banner && !S.banner[2]) S.banner[1] = Math.min(S.banner[1], 1.2);   // the hole's banner stays a moment after
 }
+// the camera between stills: a Catmull-Rom curve through their positions, heights, headings and
+// horizons, so the flight has no kink at each still
+function flyCam(F, pos) {
+  const C = F.frames.map(f => f.dcam), n = C.length, k = Math.min(Math.floor(pos), n - 2), a = pos - k;
+  const P = (i) => C[Math.max(0, Math.min(n - 1, i))];
+  const cr = (g) => { const p0 = g(P(k - 1)), p1 = g(P(k)), p2 = g(P(k + 1)), p3 = g(P(k + 2));
+    return 0.5 * (2 * p1 + (-p0 + p2) * a + (2 * p0 - 5 * p1 + 4 * p2 - p3) * a * a + (-p0 + 3 * p1 - 3 * p2 + p3) * a * a * a); };
+  const yaw0 = C[k].yaw, un = (c) => yaw0 + angDiff(c.yaw, yaw0);   // headings unwrapped about this still's
+  return new Camera(cr(c => c.x), cr(c => c.y), cr(c => c.z), cr(un), cr(c => c.horizon), cr(c => c.f));
+}
+// redraw stills k and k+1 from camera cam: each pixel back to a point in 3D, then forward again
+function flyWarp(F, k, a, cam) {
+  const f0 = F.frames[k], W = f0.W, H = f0.H;
+  if (!F.out || F.out.width !== W) { F.out = new ImageData(W, H); F.oz = new Float32Array(W * H); F.oc = document.createElement("canvas"); F.oc.width = W; F.oc.height = H; }
+  const out = new Uint32Array(F.out.data.buffer), oz = F.oz;
+  out.fill(0); oz.fill(Infinity);
+  const ofx = cam.fx, ofy = cam.fy, orx = cam.rx, ory = cam.ry, of = cam.f, ohz = cam.horizon, ocx = cam.x, ocy = cam.y, ocz = cam.z;
+  for (const [fr, bias] of [[F.frames[k + 1], a < 0.5 ? 1.02 : 1], [f0, a < 0.5 ? 1 : 1.02]]) {   // the nearer still in time wins a tie
+    if (!fr) continue;
+    const c = fr.cam, z = fr.z, rgba = fr.rgba, hw = W / 2;
+    for (let y = 0; y < H; y++) {
+      const vy = (c.horizon - y) / c.f;
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x; let d = z[i];
+        const sky = d > 1e8; if (sky) d = 4e4;
+        const u = (x - hw + 0.5) / c.f;
+        const wx = c.x + (c.fx + c.rx * u) * d, wy = c.y + (c.fy + c.ry * u) * d, wz = c.z + vy * d;
+        const dx = wx - ocx, dy = wy - ocy, dep = dx * ofx + dy * ofy;
+        if (dep < 0.3) continue;
+        const sx = hw + (dx * orx + dy * ory) / dep * of, sy = ohz - (wz - ocz) / dep * of;
+        // a point comes closer as the camera flies on: splat it over the pixels it now covers
+        const sz = Math.min(6, Math.max(1, Math.ceil((sky ? 1 : d / dep) * of / c.f * 1.15)));
+        const x0 = Math.floor(sx), y0 = Math.floor(sy), zz = (sky ? 1e9 : dep) * bias, col = rgba[i];
+        for (let yy = y0; yy < y0 + sz; yy++) {
+          if (yy < 0 || yy >= H) continue;
+          const row = yy * W;
+          for (let xx = x0; xx < x0 + sz; xx++) {
+            if (xx < 0 || xx >= W) continue;
+            const o = row + xx;
+            if (zz < oz[o]) { oz[o] = zz; out[o] = col; }
+          }
+        }
+      }
+    }
+  }
+  // any pixel nothing landed on takes a neighbour's colour: the nearest filled one along its row
+  // (left or right), else the one above
+  for (let y = 0; y < H; y++) {
+    const row = y * W;
+    for (let x = 0; x < W; x++) {
+      if (out[row + x]) continue;
+      let l = x - 1, r = x + 1;
+      while (l >= 0 && !out[row + l] && x - l < 6) l--;
+      while (r < W && !out[row + r] && r - x < 6) r++;
+      const L = l >= 0 && out[row + l], Rr = r < W && out[row + r];
+      out[row + x] = L && (!Rr || x - l <= r - x) ? out[row + l] : Rr ? out[row + r] : y > 0 ? out[row - W + x] : 0xff000000;
+    }
+  }
+  F.oc.getContext("2d").putImageData(F.out, 0, 0);
+  return F.oc;
+}
 function drawFlyover() {
   const F = S.fly, N = F.cams.length;
-  const pos = Math.min(N - 1, F.t / F.dur * (N - 1)), k = Math.min(Math.floor(pos), F.frames.length - 1), a = pos - k;
-  if (k < 0) return false;
-  const fx = SW / 2, fy = SH * FLY_AT;
-  const zoomed = (c, z, alpha) => {
-    ctx.globalAlpha = alpha;
-    ctx.drawImage(c, fx - fx * z, fy - fy * z, SW * z, SH * z);
-  };
+  if (F.frames.length < 2) return false;
+  const pos = Math.min(N - 1, F.t / F.dur * (N - 1)), k = Math.min(Math.floor(pos), F.frames.length - 2), a = Math.min(1, pos - k);
+  const cam = flyCam(F, k + a);
+  const img = flyWarp(F, k, a, cam);
   ctx.imageSmoothingEnabled = true;
-  ctx.fillStyle = "#285028"; ctx.fillRect(0, 0, SW, SH);
-  zoomed(F.frames[k], 1 + 0.22 * a, 1);
-  if (F.frames[k + 1] && a > 0.45) zoomed(F.frames[k + 1], 1, (a - 0.45) / 0.55);   // the next still fades in at full size (smaller would show its edges)
-  ctx.globalAlpha = 1; ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, 0, 0, SW, SH);
+  ctx.imageSmoothingEnabled = false;
   if (S.state && S.hole) drawHoleCard();
   if (S.banner) drawBanner(S.banner[0], 150, undefined, S.banner[3] || "");
   text(TOUCH ? "Tap to skip" : "Click or press any key to skip", SW / 2, SH - 22, "rgba(255,255,255,0.8)", FONT(8), "center");
