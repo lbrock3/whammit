@@ -53,12 +53,14 @@ export const CLUBS = [
   // on the meter (10%) is 2, 5 or 10 ft - Links 386 counts 10 ft per mark on the long putter
   ["Short putter", 20 / 3, 0, 0, 0], ["Mid putter", 50 / 3, 0, 0, 0], ["Long putter", 100 / 3, 0, 0, 0],
 ];
-// Spin on a part swing.  With the irons and woods it scales with ball speed, but a wedge keeps
-// more of its spin on a pitch than it loses in speed: a tour player's 58-degree wedge from 60 yds
-// still spins about 9,300 rpm (full: about 10,400), and 50-yard pitches measure about 7,000 to
-// 8,500 rpm.  So a wedge's spin goes as speed^0.6 below a full swing.
-export const WEDGE_SPIN_EXP = 0.6;
-export const spinScale = (name, f) => (name.endsWith("Wedge") && f < 1 ? Math.pow(f, WEDGE_SPIN_EXP) : f);
+// Spin and launch on a part swing.  With the irons and woods spin scales with ball speed.  A wedge
+// keeps more of its spin on a mid-length pitch than it loses in speed: 50-yard pitches measure
+// about 6,700 to 8,500 rpm and a tour player's 58-degree wedge from 60 yds about 9,300 (full:
+// about 10,400).  On a short pitch it falls away again: pros' 30-yard pitches median 4,660 rpm.
+// And a pitch launches higher than the full swing (the 30-yard median: 33 degrees, with the
+// club swung steeply down, about 49 degrees of dynamic loft), so it comes down steeply and checks.
+export const spinScale = (name, f) => (name.endsWith("Wedge") && f < 1 ? f * (1 + 1.8 * Math.max(0, f - 0.4) * (1 - f)) : f);
+export const launchScale = (name, launch, f) => (name.endsWith("Wedge") && f < 1 ? launch + 7 * (1 - Math.max(0.3, f)) : launch);
 // A chip's spin follows its launch (TrackMan's chipping study: a low 6-degree chip spins about
 // 1,000 rpm, a high 35-degree one about 3,750), a little less on the smallest taps.
 export const chipRpm = (launch, f) => Math.max(700, Math.min(3900, 1000 + 95 * (launch - 6))) * (0.7 + 0.3 * Math.min(1, f / 0.35));
@@ -104,7 +106,7 @@ const lieOf = lieFor;
 // Turf, per surface: Penner contact-angle scale (give), restitution scale, sliding friction,
 // rolling resistance (fraction of g).  Greens take their rolling resistance from the stimp.
 export const TURF = {
-  [GREEN]:   { give: 1.04, rest: 0.80, slide: 0.18, roll: null },
+  [GREEN]:   { give: 1.04, rest: 0.80, slide: 0.40, roll: null },   // slide: Penner's green friction, about 0.4
   [FRINGE]:  { give: 1.45, rest: 0.90, slide: 0.36, roll: 0.12 },
   [FAIRWAY]: { give: 1.25, rest: 0.80, slide: 0.32, roll: 0.085 },
   [TEE]:     { give: 1.25, rest: 0.80, slide: 0.32, roll: 0.085 },
@@ -224,13 +226,13 @@ export function clubTable(traj = 0) {
     for (let k = 0; k <= 70; k++) {
       const f = 0.04 + (1.3 - 0.04) * k / 70;     // covers 120% swings
       const v = vFull * f;
-      const { end } = fly(v, launch, rpm * spinScale(name, f));
+      const { end } = fly(v, launchScale(name, launch, f), rpm * spinScale(name, f));
       best = Math.max(best, Math.hypot(end[0], end[1]));
       speeds.push(f); carries.push(best);
     }
     // beyond a 130% swing (only the Double Devastator gets there)
     for (let f = 1.32; f <= 1.62; f += 0.02) {
-      const { end } = fly(vFull * f, launch, rpm * spinScale(name, f));
+      const { end } = fly(vFull * f, launchScale(name, launch, f), rpm * spinScale(name, f));
       best = Math.max(best, Math.hypot(end[0], end[1]));
       speeds.push(f); carries.push(best);
     }
@@ -366,7 +368,7 @@ export function simulateShot(hole, start, yaw, club, power, accuracy, wind, seed
   const f = chip ? CHIP_SPEED * Math.min(1.1, 0.82 + 0.03 * (13 - club)) * Math.pow(pwr, 0.75) : flop ? FLOP_SPEED * Math.sqrt(pwr) : speedFrac(club, pwr, traj);   // chip distance roughly follows the power
   const v0 = tab.vFull * f;
   const curve = curveOf(shape), wild = Math.abs(curve) > 1.5;
-  const launch = flop ? Math.min(66, (tab.launch + dLaunch) * 1.75) : (tab.launch + dLaunch) * (chip ? 0.75 : 1) + (wild ? (curve > 0 ? 1.5 : -1.5) : 0);
+  const launch = flop ? Math.min(66, (tab.launch + dLaunch) * 1.75) : (chip ? (tab.launch + dLaunch) * 0.75 : launchScale(name, tab.launch, f) + dLaunch) + (wild ? (curve > 0 ? 1.5 : -1.5) : 0);
   const baseRpm = chip ? chipRpm(launch, f) * (tab.rpm / CLUBS[club][3]) : flop ? tab.rpm * f * FLOP_SPIN : tab.rpm * spinScale(name, f);   // (tab.rpm / full: the trajectory's spin change)
   const rpm = baseRpm * spinMult * (wild ? (curve > 0 ? 1.18 : 0.8) : 1) * (1 + rng.uniform(-0.04, 0.04));
 
@@ -536,8 +538,12 @@ export function penner(v, n, wb, turf, give = 1) {
   const vs = vx * sx + vy * sy + vz * sz;
   const speed = Math.hypot(vx, vy, vz) * YD;                 // m/s
   const theta = Math.atan2(-vn, vt) * 180 / Math.PI;         // incidence from the surface, deg
-  // the turf gives under the ball: bounce off a surface tilted back toward it (Penner 2002)
-  const thc = Math.min(40, 15.4 * (speed / 18.6) * (theta / 44.4) * turf.give * give) * Math.PI / 180;
+  // the turf gives under the ball: bounce off a surface tilted back toward it (Penner 2002).
+  // Penner fitted the tilt to full shots, where it grows with landing speed; a soft pitch
+  // still sinks into the turf, so below full-shot speeds it falls off only as speed^0.3
+  // (linear made a 50-yard pitch skid on like a putt instead of checking).
+  const sf = speed >= 18.6 ? speed / 18.6 : Math.pow(speed / 18.6, 0.3);
+  const thc = Math.min(40, 15.4 * sf * (theta / 44.4) * turf.give * give) * Math.PI / 180;
   const c = Math.cos(thc), s = Math.sin(thc);
   let ux = vt * c + vn * s;                                  // along the tilted surface
   let uy = vn * c - vt * s;                                  // into it (< 0)
@@ -764,8 +770,9 @@ export function flightNumbers(club, power = 1, accuracy = 0, wind = [0, 0], shap
   const f = speedFrac(club, power, traj);
   const { start, tilt } = launchFor(club, accuracy, shape);
   const sp = tab.rpm * spinScale(CLUBS[club][0], f);
-  const fl = fly(tab.vFull * f, tab.launch, sp, [Math.sin(start), Math.cos(start)], tilt, wind);
+  const la = launchScale(CLUBS[club][0], tab.launch, f);
+  const fl = fly(tab.vFull * f, la, sp, [Math.sin(start), Math.cos(start)], tilt, wind);
   const [vx, vy, vz] = fl.vel;
-  return { ballMph: tab.vFull * f / MPH, launch: tab.launch, rpm: Math.round(sp), carry: Math.hypot(fl.end[0], fl.end[1]),
+  return { ballMph: tab.vFull * f / MPH, launch: la, rpm: Math.round(sp), carry: Math.hypot(fl.end[0], fl.end[1]),
            side: fl.end[0], apex: fl.apex, land: Math.atan2(-vz, Math.hypot(vx, vy)) * 180 / Math.PI, time: fl.t, landRpm: fl.rpm };
 }
