@@ -49,6 +49,19 @@ function heatherColor(X, Y) {
   return [R, G, B];
 }
 
+// Heather and long fescue stand 3-5 ft tall in clumps with gaps between them.  clump() is the
+// height (yd) of the grass at a spot, before the fade at the heather's edge.
+const HEATHER_H = 1.45;
+// `z` (distance) brings in the fine, spiky blade tips close up, where they can be seen.
+function clump(px, py, z = 999) {
+  const c = vnoise(px * 1.7, py * 1.7), f = vnoise(px * 4.3 + 5, py * 4.3);
+  let h = 0.38 + 0.4 * sstep(0.2, 0.8, c) + 0.1 * f;
+  if (z < 70) { const sp = vnoise(px * 11 + 2, py * 11); h += 0.28 * sp * sp * (1 - z / 70); }   // wispy blades and seed stalks
+  return HEATHER_H * h;
+}
+const STEM = [78, 86, 48];   // olive-green stems and old growth low down
+const SEED = [206, 184, 122], SEED_PALE = [226, 212, 160];   // fescue seed heads catching the light
+
 const AZALEA_BLOOM = [[226, 58, 150], [236, 84, 92], [246, 236, 240]];
 
 // ---- tree sprites: clumps shaded as little spheres, lit from the sun side
@@ -371,7 +384,7 @@ export class RendererPlus {
         const k = r0 * cols + c0;
         const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
         let h = hm[k] * w00 + hm[k + 1] * w10 + hm[k + cols] * w01 + hm[k + cols + 1] * w11;
-        let R, G, B, wood = false, g0 = h, sg = null, sk = 0;
+        let R, G, B, wood = false, grass = 0, g0 = h, sg = null, sk = 0;
         if (inside) {
           const k3 = k * 3, kc = (k + cols) * 3;
           R = alb[k3] * w00 + alb[k3 + 3] * w10 + alb[kc] * w01 + alb[kc + 3] * w11;
@@ -381,9 +394,11 @@ export class RendererPlus {
           const t = hole.terrain[Math.round(gy) * cols + Math.round(gx)];
           let m = 1;
           const tf = this.tuft[k] * w00 + this.tuft[k + 1] * w10 + this.tuft[k + cols] * w01 + this.tuft[k + cols + 1] * w11;
-          if (tf > 0) {   // waist-high tufts, parted round the ball (3 yds in front of the camera) so its lie stays in view
+          if (tf > 0) {   // 3-5 ft clumps, parted round the ball (3 yds in front of the camera) so its lie stays in view
             const db = Math.hypot(px - cam.x - cam.fx * 3, py - cam.y - cam.fy * 3);
-            h += 0.6 * tf * (0.55 + 0.45 * vnoise(px * 0.9, py * 0.9)) * sstep(1.2, 3.5, db);
+            const gh = clump(px, py, z) * tf * sstep(1.2, 3.5, db);
+            h += gh; grass = gh;
+            m *= 0.72 + 0.28 * gh / HEATHER_H;   // seen from above, the gaps between clumps are in shade
           }
           if (t === HEATHER) {
             if (z < 140) m *= 1 + (1 - z / 140) * 0.28 * (vnoise(px * 4.5, py * 4.5) * 0.5 + vnoise(px * 11, py * 11) * 0.5 - 0.5);   // tussocks and seed heads
@@ -428,7 +443,10 @@ export class RendererPlus {
           const hc = heatherColor(px, py);   // the same heather and marram as the deep rough
           R = hc[0] * k; G = hc[1] * k; B = hc[2] * k;
           const out = Math.hypot(Math.max(0, -px, px - hole.W), Math.max(0, -py, py - hole.L));
-          h += 0.6 * (0.55 + 0.45 * vnoise(px * 0.9, py * 0.9)) * sstep(0, 3, out);
+          g0 = h;
+          const gh = clump(px, py, z) * sstep(0, 3, out);
+          h += gh; grass = gh;
+          const sh = 0.72 + 0.28 * gh / HEATHER_H; R *= sh; G *= sh; B *= sh;
         } else if (Math.hypot(Math.max(0, -px, px - hole.W), Math.max(0, -py, py - hole.L)) < this.BAND) {
           // forest floor under the trees just outside the hole
           const k = 0.5 + 0.35 * fbm(px * 0.4, py * 0.4, 3);
@@ -454,7 +472,23 @@ export class RendererPlus {
           for (let y = top; y < ybuf; y++) {
             const p = y * W + c, q = p * 4;
             let r = R, g = G, b = B;
-            if (wood) {
+            if (grass > 0.08) {
+              // the face of the grass: shaded, darker stems low down, lit blades higher up and
+              // pale seed heads at the tips, in streaks (each screen column is a different blade)
+              const wh = cam.z + (cam.horizon - y) * z / cam.f;
+              const fr = Math.max(0, Math.min(1, (wh - g0) / grass));
+              const near = 1 - fg;
+              const blade = z < 90 ? 0.74 + 0.52 * vnoise(c * 0.83 + s * 0.17, y * 0.03 + s * 0.9) : 1;
+              const low = (1 - sstep(0.05, 0.6, fr)) * near * 0.65;   // olive stems in the shade at the bottom
+              r += (STEM[0] * dim - r) * low; g += (STEM[1] * dim - g) * low; b += (STEM[2] * dim - b) * low;
+              const gp = sstep(0.52, 0.78, vnoise(px * 0.19 + 7, py * 0.19)) * near * 0.5;   // patches of greener grass among the fescue
+              r += (104 * dim - r) * gp; g += (118 * dim - g) * gp; b += (64 * dim - b) * gp;
+              const mul = 1 + ((0.5 + 0.6 * sstep(0, 0.85, fr)) * blade - 1) * near;
+              r *= mul; g *= mul; b *= mul;
+              const tip = sstep(0.78, 1, fr) * (0.3 + 0.7 * vnoise(px * 6.3, py * 6.3 + y * 0.02)) * near * 0.45;
+              const sc = vnoise(px * 2.1 + 3, py * 2.1) > 0.5 ? SEED : SEED_PALE;
+              r += (sc[0] * dim - r) * tip; g += (sc[1] * dim - g) * tip; b += (sc[2] * dim - b) * tip;
+            } else if (wood) {
               const wh = cam.z + (cam.horizon - y) * z / cam.f;   // height of this pixel on the wall
               if (wh < crownBase) { if (trunkLine) { r = tr; g = tg; b = tb; } else { r = ur; g = ug; b = ub; } }
               else if (wh < crownBase + 2) { const k = (wh - crownBase) / 2; r = ur + (R - ur) * k; g = ug + (G - ug) * k; b = ub + (B - ub) * k; }
