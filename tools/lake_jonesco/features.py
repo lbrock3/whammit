@@ -3,6 +3,8 @@ sys.path.insert(0,'/home/claude/whammit/tools/lake_jonesco')
 from routing import G, HOLES
 DROP_WATER=[]
 ADD_POND=[]
+GREEN_SHAPE={5:(1058,1155,9.5,7.0,40),9:(1029,948,12.0,11.0,-20)}   # traced from the 18Birdies green views (cx, cy, semi-axes m, angle)
+ADD_BUNKER=[(1016,958,3.5,3.0)]   # left of the 9th green
 from pyproj import Transformer
 T=Transformer.from_crs(32617,4326,always_xy=True)
 def ll(x,y):
@@ -42,11 +44,16 @@ course=np.zeros((Hh,Ww),np.uint8)
 for par,pts,g in HOLES:
     P=np.array(pts+[G[g]],np.int32); cv2.polylines(course,[P],False,1,thickness=150)
 sand&=course>0
+for (bx,by,ra,rb) in ADD_BUNKER:
+    e=np.zeros((Hh,Ww),np.uint8); cv2.ellipse(e,(bx,by),(int(ra),int(rb)),0,0,360,1,-1); sand|=e>0
 # remove houses' roofs etc: sand must be surrounded by grass-ish (not grey)
 # ---- greens
 greens=np.zeros((Hh,Ww),bool)
 gm=((Hc>37)&(Hc<54)&(Sc>62)&(Sc<118)&(Vc>129)&(Vc<180)&(tex<6))   # Esri greens: a little brighter, bluer and smoother than the fairways
 for k,(x,y) in G.items():
+    if k in GREEN_SHAPE:
+        cx,cy,ra,rb,an=GREEN_SHAPE[k]; g=np.zeros((Hh,Ww),np.uint8); cv2.ellipse(g,(cx,cy),(int(ra),int(rb)),an,0,360,1,-1)
+        g=(g>0)&~sand; greens|=g; print(k,'traced',int(g.sum()),'m2'); continue
     r=30; win=np.zeros((Hh,Ww),np.uint8); cv2.circle(win,(x,y),r,1,-1)
     c=(gm&(win>0)).astype(np.uint8)
     c=cv2.morphologyEx(c,cv2.MORPH_CLOSE,np.ones((5,5),np.uint8)); c=cv2.morphologyEx(c,cv2.MORPH_OPEN,np.ones((5,5),np.uint8))

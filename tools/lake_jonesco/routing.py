@@ -2,17 +2,19 @@
 # Each hole was placed by matching its 18Birdies GPS hole map (rotated, scaled to the card yardage)
 # against the Esri World Imagery photo: open-turf masks correlated over every angle (hole 10 searched
 # only along Highway 22, where it runs), then checked by eye; greens nudged onto the greens in the photo.
+# Holes 5 and 9: green shapes and positions from the 18Birdies green views, fitted to the photo by the
+# causeway (5) and the clubhouse, cart barn and maintenance building (9).
 # jonesco_sat.png pixel coords, 1 px = 1 m (UTM 17N, origin 267870 E, 3657880 N)
 M = {  # hole: [tee, corners..., green]
 1:[(1031,931),(749,911),(604,931)],
 2:[(512,931),(673,1088),(754,1173)],
 3:[(813,1159),(763,997)],
 4:[(655,963),(888,1003),(1024,1062)],
-5:[(970,1074),(1059,1153)],
+5:[(970,1074),(1058,1155)],
 6:[(986,1222),(1059,1460),(1128,1482)],
 7:[(1028,1478),(1163,1612),(1244,1699)],
 8:[(1268,1647),(1126,1389),(1063,1251),(1044,1205)],
-9:[(1129,1214),(1082,1033),(1000,988)],
+9:[(1129,1214),(1082,1033),(1029,948)],
 10:[(1196,881),(1409,893),(1585,897)],
 11:[(1672,967),(1529,968),(1387,964)],
 12:[(1412,1086),(1533,1207)],
